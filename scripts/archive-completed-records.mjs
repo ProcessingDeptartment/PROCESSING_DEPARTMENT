@@ -11,6 +11,8 @@
 //   node scripts/archive-completed-records.mjs [--since YYYY-MM-DD] [--record <recordKey>] [--verified-only]
 //                                              [--archive-out "<path>"] [--dry-run]
 
+import fs from 'fs';
+import path from 'path';
 import crypto from 'crypto';
 import { createRequire } from 'module';
 import { PrismaClient } from '@prisma/client';
@@ -182,6 +184,30 @@ try {
   }
 } finally {
   if (!dryRun) endBatch();
+}
+
+// Records deleted from the database are not re-archived above, but their archived copy still needs the revision in
+// force on its submission date: work it out from the archived entries' own dates.
+let stampedDeleted = 0;
+if (!dryRun) {
+  const idx = readIndex(root);
+  for (const e of idx) {
+    if (e.type !== 'completed-record' || e.revision != null || (onlyRecord && e.key !== onlyRecord)) continue;
+    const file = path.join(root, e.jsonPath);
+    let data; try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
+    const day = (data.entries || []).map((x) => dayOf(x.submissionDate) || dayOf(x.submittedAt) || dayOf(x.createdAt)).filter(Boolean).sort()[0] || data.date;
+    if (!day) continue;
+    const { revision, revisionDate } = revisionOn(e.key, day, configForDay(e.key, day, revisionsByKey.get(e.key) || []));
+    Object.assign(data, { revision, revisionDay: day });
+    fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    Object.assign(e, { revision, revisionDate, revisionDay: day });
+    stampedDeleted++;
+  }
+  if (stampedDeleted) {
+    fs.writeFileSync(path.join(root, 'index.json.tmp'), JSON.stringify(idx, null, 1));
+    fs.renameSync(path.join(root, 'index.json.tmp'), path.join(root, 'index.json'));
+    console.log(`revision added to ${stampedDeleted} archived record(s) no longer in the database`);
+  }
 }
 console.log(`${dryRun ? 'would archive' : 'archived'} ${archived} pages (${entriesTotal} entries seen), unchanged ${unchanged}, CSV files updated ${csvWritten}` + (failed ? `, FAILED ${failed}` : ''));
 await prisma.$disconnect();

@@ -35,6 +35,8 @@ const onlyType = opt('--type'), onlyRecord = opt('--record');
 const limit = Number(opt('--limit')) || Infinity;
 const workers = Math.max(1, Math.min(6, Number(opt('--workers')) || 3));
 const force = args.includes('--force');
+// Also print records deleted from the database, from their archived copy (normally they keep their last PDF).
+const includeDeleted = args.includes('--include-deleted');
 const onlyEntry = opt('--entry');
 if (opt('--archive-out')) process.env.ARCHIVE_OUT = opt('--archive-out');
 
@@ -308,7 +310,7 @@ for (const e of index) {
     for (const p of stale) { try { fs.rmSync(path.join(ARCHIVE, p), { force: true }); } catch {} }
     if ((e.pdfPaths || []).some((p) => p !== stablePdf)) { e.pdfPaths = e.pdfPaths.filter((p) => p === stablePdf); pruned.push(e); }
     if (!verifiedIds.length) continue;
-    const live = await liveIds(e.key);
+    const live = includeDeleted ? null : await liveIds(e.key);
     if (live) {
       const gone = verifiedIds.filter((id) => !live.has(id));
       if (gone.length) {
@@ -345,8 +347,11 @@ for (const e of index) {
     if (!hasForm) { emptyTemplates++; continue; }
     const n = String(jobs.length);
     templates.set(n, { key: e.key, def: data });
+    // Print the template with the revision it is filed under (else it shows its docRevisionStart).
+    const revParam = Number.isInteger(e.revision) ? '&_rev=' + n : '';
+    if (revParam) asOf.set(n, { key: e.key, def: null, revision: e.revision, revisionDate: e.revisionDate || null, day: e.revisionDate || '' });
     jobs.push({ entry: e, out: pdfBase(e) + '.pdf', token: n, isRecord: true,
-      url: `${BASE}/pages/print-entry.html?rec=${encodeURIComponent(e.key)}&engine=${engineOfDef(data)}&entry=${TEMPLATE_ENTRY}&print=1&printonly=1&_t=${n}&_tpl=${n}` });
+      url: `${BASE}/pages/print-entry.html?rec=${encodeURIComponent(e.key)}&engine=${engineOfDef(data)}&entry=${TEMPLATE_ENTRY}&print=1&printonly=1&_t=${n}&_tpl=${n}${revParam}` });
   } else if (data.sourceFile) {
     jobs.push({ entry: e, out: pdfBase(e) + '.pdf', url: `${BASE}/${data.sourceFile.split('/').map(encodeURIComponent).join('/')}` });
   }
@@ -430,6 +435,17 @@ if (skippedDeleted) console.log('entries deleted from the database, no PDF made:
       console.log(`  DB fallback: loaded ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} for ${job.entry.key} / ${printId}`);
     }
   } finally { await prisma.$disconnect(); }
+
+  // Last resort with --include-deleted: the entries as archived (the record no longer exists in the database).
+  if (includeDeleted) for (const job of recordJobs) {
+    const m = /[?&]entry=([^&]+)/.exec(job.url);
+    const printId = m ? decodeURIComponent(m[1]) : null;
+    if (!printId || entryCache.has('formrecord:' + job.entry.key + ':' + printId)) continue;
+    let entries; try { entries = (JSON.parse(fs.readFileSync(path.join(ARCHIVE, job.entry.jsonPath), 'utf8')).entries || []).filter((x) => x && x.id); } catch { continue; }
+    if (!entries.length) continue;
+    for (const prefix of ['formrecord:', 'monitoring_log:']) entryCache.set(prefix + job.entry.key + ':' + printId, JSON.stringify({ key: prefix + job.entry.key, value: JSON.stringify(entries) }));
+    console.log(`  archived copy: ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} for ${job.entry.key} / ${printId}`);
+  }
 
   if (entryCache.size) console.log(`pre-loaded ${entryCache.size} entr${entryCache.size === 1 ? 'y' : 'ies'} for fast serving`);
 }

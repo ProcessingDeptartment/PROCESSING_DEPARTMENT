@@ -74,9 +74,17 @@ if (!noDb) {
   }
   await prisma.$disconnect();
 }
-const revisionAt = (key, cfg, whenMs) => {
-  const hits = (revLog.get(key) || []).filter((e) => e.at <= whenMs).map((e) => e.rev);
-  return hits.length ? Math.max(...hits) : (Number.isInteger(cfg.docRevisionStart) ? cfg.docRevisionStart : 1);
+const revisionAt = (key, cfg, whenMs) => revisionInfo(key, cfg, whenMs).rev;
+// Revision in force at a time, and the date of that revision's log entry (null when it is the template's start).
+const revisionInfo = (key, cfg, whenMs) => {
+  const hits = (revLog.get(key) || []).filter((e) => e.at <= whenMs).sort((a, b) => a.rev - b.rev || a.at - b.at);
+  if (hits.length) return { rev: hits.at(-1).rev, date: new Date(hits.at(-1).at).toISOString().slice(0, 10) };
+  return { rev: Number.isInteger((cfg || {}).docRevisionStart) ? cfg.docRevisionStart : 1, date: null };
+};
+// Date a revision came into force, from the log (for templates, whose own date is just when they were saved).
+const revisionDateOf = (key, rev) => {
+  const hit = (revLog.get(key) || []).filter((e) => e.rev === rev).sort((a, b) => a.at - b.at)[0];
+  return hit ? new Date(hit.at).toISOString().slice(0, 10) : null;
 };
 
 // 4. Archive anything not already there. Existing entries were hashed either on the raw file or on re-stringified JSON.
@@ -95,6 +103,14 @@ for (const v of versions) {
   v.cfg = cfg; v.key = cfg.recordKey || v.key; v.rev = revisionAt(v.key, cfg, Date.parse(v.when));
   latest.set(v.key + '|' + v.rev, v);                                             // oldest first, so the last one wins
 }
+// A revision raised in the app after the form file last changed has no file version of its own: the current file
+// is what is in force under it, so file that under the new revision too.
+const newest = new Map();
+for (const v of versions) if (v.cfg) newest.set(v.key, v);
+for (const v of newest.values()) {
+  const rev = revisionAt(v.key, v.cfg, Date.now());
+  if (rev !== v.rev && !latest.has(v.key + '|' + rev)) latest.set(v.key + '|' + rev, { ...v, rev, when: new Date().toISOString(), revisedOnly: true });
+}
 
 let archived = 0, unchanged = 0, failed = 0;
 const perKey = {};
@@ -104,7 +120,8 @@ try {
     const { cfg, key, rev } = v;
     const raw = content.get(v.blob);
     const hash = sha(JSON.stringify(cfg));
-    if (have.has(key + '|' + hash) || have.has(key + '|' + sha(raw))) { unchanged++; continue; }
+    if (v.revisedOnly ? index.some((e) => e.key === key && e.revision === rev)
+      : (have.has(key + '|' + hash) || have.has(key + '|' + sha(raw)))) { unchanged++; continue; }
     have.add(key + '|' + hash);
 
     const date = v.when.slice(0, 10);
@@ -117,7 +134,7 @@ try {
     const title = [cfg.docCode, cfg.title || key].filter(Boolean).join(' — ') + ` (record template, rev ${rev}, ${date})`;
     const entry = writeArchiveEntry({
       type: 'record-def', key, label, title, data: cfg,
-      meta: { sha256: hash, revision: rev, commit: v.commit.slice(0, 7), committedAt: v.when },
+      meta: { sha256: hash, revision: rev, revisionDate: revisionDateOf(key, rev), commit: v.commit.slice(0, 7), committedAt: v.when },
       html: buildHtmlPage({ title, archivedAt: v.when, bodyHtml: recordDefToHtml(cfg) }),
     });
     if (entry) archived++; else failed++;
@@ -155,7 +172,10 @@ const drop = new Set();
 let stamped = 0;
 for (const list of groups.values()) {
   list.sort((a, b) => b.t - a.t);
-  if (!Number.isInteger(list[0].e.revision)) { list[0].e.revision = list[0].rev; stamped++; }
+  const keep = list[0].e;
+  if (!Number.isInteger(keep.revision)) { keep.revision = list[0].rev; stamped++; }
+  const rd = revisionDateOf(keep.key, keep.revision);
+  if ((keep.revisionDate || null) !== rd) { keep.revisionDate = rd; stamped++; }
   for (const x of list.slice(1)) drop.add(x.e);
 }
 console.log(`one version per revision: ${groups.size} revisions kept, ${dryRun ? 'would move' : 'moving'} ${drop.size} older versions to _superseded-versions`);
