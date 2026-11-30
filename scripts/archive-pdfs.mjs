@@ -78,6 +78,11 @@ const templates = new Map();
 const TEMPLATE_ENTRY = '__template';
 const tplOf = (req, own) => { const m = /[?&]_tpl=(\d+)/.exec(own ? req.url : String(req.headers.referer || '')); return m ? templates.get(m[1]) : null; };
 
+// Completed-record jobs print with the form and revision in force on the submission date: the archived template of
+// that revision, and a revision log holding only that revision (so the footer/header show its Rev. and date).
+const asOf = new Map();
+const asOfReq = (req) => { const m = /[?&]_rev=(\d+)/.exec(String(req.headers.referer || '') + ' ' + req.url); return m ? asOf.get(m[1]) : null; };
+
 // Template job print-readiness: window.print() replaced to freeze the page and signal via flag.
 const WATCH_TPL = "<script>(function(){if(!/[?&]_tpl=/.test(location.search))return;var d=0;window.print=function(){if(d)return;d=1;"
   + "['frRoot','mlRoot'].forEach(function(i){var e=document.getElementById(i);if(e)e.style.display=''});"
@@ -155,6 +160,17 @@ const web = http.createServer((req, res) => {
       const blank = { id: TEMPLATE_ENTRY, values: {}, rows: [], createdAt: now, updatedAt: now };
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ key: dec.slice('/api/storage/key/'.length), value: JSON.stringify([blank]) })); return;
+    }
+  }
+
+  const ao = asOfReq(req);
+  if (ao && req.method === 'GET') {
+    let dec = ''; try { dec = decodeURIComponent(urlPath); } catch {}
+    if (ao.def && dec === '/data/record-defs/' + ao.key + '.json') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(ao.def)); return; }
+    if (dec === '/api/storage/key/document_revision:' + ao.key) {
+      const log = [{ revisionNumber: ao.revision, reason: 'Revision in force on ' + ao.day, changedAt: ao.revisionDate ? Date.parse(ao.revisionDate) : null }];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ key: dec.slice('/api/storage/key/'.length), value: JSON.stringify(log) })); return;
     }
   }
 
@@ -306,15 +322,23 @@ for (const e of index) {
     }
   }
 
-  const done = !force && e.pdfSha && e.pdfSha === (e.sha256 || '') && Array.isArray(e.pdfPaths) && e.pdfPaths.length
+  // A PDF is current only for the same content AND the same revision (a revision change re-prints it).
+  const done = !force && e.pdfSha && e.pdfSha === (e.sha256 || '') + (e.revision != null ? '|rev' + e.revision : '') && Array.isArray(e.pdfPaths) && e.pdfPaths.length
     && e.pdfPaths.includes(stablePdf) && e.pdfPaths.every((p) => fs.existsSync(path.join(ARCHIVE, p)));
   if (done) continue;
 
   if (e.type === 'completed-record') {
-    const engine = engineOf(e.key);
     const printId = verifiedIds.filter((x) => !onlyEntry || x === onlyEntry).at(-1);
+    let revParam = '', engine = engineOf(e.key);
+    if (Number.isInteger(data.revision)) {
+      const tplEntry = index.find((x) => x.type === 'record-def' && x.key === e.key && x.revision === data.revision);
+      const def = tplEntry ? readJson(tplEntry.jsonPath) : null;
+      if (def) engine = engineOfDef(def);
+      asOf.set(String(jobs.length), { key: e.key, def, revision: data.revision, revisionDate: e.revisionDate || null, day: data.revisionDay || data.date });
+      revParam = '&_rev=' + jobs.length;
+    }
     if (printId) jobs.push({ entry: e, out: stablePdf,
-      url: `${BASE}/pages/print-entry.html?rec=${encodeURIComponent(e.key)}&engine=${engine}&entry=${encodeURIComponent(printId)}&print=1&printonly=1&_t=${jobs.length}`,
+      url: `${BASE}/pages/print-entry.html?rec=${encodeURIComponent(e.key)}&engine=${engine}&entry=${encodeURIComponent(printId)}&print=1&printonly=1&_t=${jobs.length}${revParam}`,
       token: String(jobs.length), isRecord: true });
   } else if (e.type === 'record-def') {
     const hasForm = ['sections', 'fields', 'entryFields', 'rosters'].some((k) => Array.isArray(data[k]) && data[k].length) || data.roster;
@@ -534,7 +558,7 @@ function saveProgress() {
     if (!item) continue;
     if (!r.paths.length) { delete item.pdfPaths; delete item.pdfSha; continue; }
     item.pdfPaths = r.paths.slice().sort();
-    if (r.ok) item.pdfSha = item.sha256 || ''; else delete item.pdfSha;
+    if (r.ok) item.pdfSha = (item.sha256 || '') + (item.revision != null ? '|rev' + item.revision : ''); else delete item.pdfSha;
   }
   const file = path.join(ARCHIVE, 'index.json');
   fs.writeFileSync(file + '.tmp', JSON.stringify(fresh, null, 1));

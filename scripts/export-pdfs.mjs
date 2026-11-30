@@ -7,17 +7,22 @@
 //       One file per month per monitoring record, named by the month of the latest
 //       verification (so the file only appears once all entries are signed off).
 //
-// Always replaces existing files -- re-running is safe. Needs COMPLETED_RECORDS_DIR
-// in .env (or the environment). Runs after archive-pdfs.mjs.
+// Always replaces existing files -- re-running is safe. Where several archive entries map to the same file, the most
+// recently archived wins. Afterwards, any PDF this export would name (pattern below) that was NOT written this run is
+// outdated and is removed, with empty job folders; files named any other way (e.g. hand-filed scans) are left alone.
+// Needs COMPLETED_RECORDS_DIR in .env (or the environment). Runs after archive-pdfs.mjs.
 //
-//   node scripts/export-pdfs.mjs [--archive-out "<path>"]
+//   node scripts/export-pdfs.mjs [--archive-out "<path>"] [--dry-run]
 
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 
-if (process.argv[2] === '--archive-out' && process.argv[3]) process.env.ARCHIVE_OUT = process.argv[3];
+const argv = process.argv.slice(2);
+const dryRun = argv.includes('--dry-run');
+const ao = argv.indexOf('--archive-out');
+if (ao !== -1 && argv[ao + 1]) process.env.ARCHIVE_OUT = argv[ao + 1];
 
 const require = createRequire(import.meta.url);
 const { archiveRoot, readIndex } = require('./archive-writer.js');
@@ -49,7 +54,16 @@ const readJson = (rel) => { try { return JSON.parse(fs.readFileSync(path.join(AR
 const safeFile = (s) => String(s).replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').trim();
 const engineOfDef = (cfg) => (/ml/i.test(String((cfg || {}).mount || '')) || (cfg || {}).entryFields ? 'log' : 'form');
 
+// dest (lower-cased, Windows paths are case-insensitive) -> { src, dest, at }: newest archived source wins.
+const planned = new Map();
+function plan(src, dest, at) {
+  const k = dest.toLowerCase(), cur = planned.get(k);
+  if (!cur || (at || '') > (cur.at || '')) planned.set(k, { src, dest, at, kind: cur ? cur.kind : null });
+  return planned.get(k);
+}
+
 function copyPdf(src, dest) {
+  if (dryRun) return true;
   try {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(src, dest);
@@ -84,7 +98,8 @@ const PREREQUISITES = {
 // Map key: `${recordKey}|${submissionMonth}`
 const monGroups = new Map();
 
-let jobsCopied = 0, monitoringCopied = 0, jobsSkipped = 0;
+let jobsCopied = 0, monitoringCopied = 0, jobsSkipped = 0, jobsHeld = 0;
+const held = new Set();
 
 for (const e of index) {
   if (e.type !== 'completed-record') continue;
@@ -125,11 +140,6 @@ for (const e of index) {
   }
   if (!jobNo || !dateStr) { jobsSkipped++; continue; }
 
-  // Gate: skip if a required prerequisite record is not yet completed for this job.
-  const prereqs = PREREQUISITES[e.key] || [];
-  if (prereqs.some(p => !completedJobs.has(p + '|' + jobNo))) { jobsSkipped++; continue; }
-
-  const recordTitle = safeFile(cfg.title || e.key);
   // Stable filename: REC 7.4.1_Drying Process_DPR01199.pdf
   const stableName = safeFile((cfg.docCode || e.key) + '_' + (cfg.title || e.key) + '_' + jobNo);
 
@@ -145,21 +155,15 @@ for (const e of index) {
   }
   const jobDir = path.join(EXPORT, jobSubdir(jobNo), jobNo);
 
-  // Remove old dated copies (previous format: "Drying Process - 2026-11-07.pdf") on first run.
-  if (fs.existsSync(jobDir)) {
-    for (const f of fs.readdirSync(jobDir)) {
-      if (f.startsWith(recordTitle + ' - ') || f.startsWith(recordTitle + ' (')) {
-        try { fs.rmSync(path.join(jobDir, f)); } catch {}
-      }
-    }
-  }
+  // Gate: hold back until every prerequisite record is completed for this job. A copy already there is still the
+  // current record (not an outdated one), so cleanup leaves it.
+  const prereqs = PREREQUISITES[e.key] || [];
+  if (prereqs.some(p => !completedJobs.has(p + '|' + jobNo))) { held.add(path.join(jobDir, stableName + '.pdf').toLowerCase()); jobsHeld++; continue; }
 
-  for (const pdfPath of e.pdfPaths) {
-    const src = path.join(ARCHIVE, pdfPath);
-    if (!fs.existsSync(src)) continue;
-    if (copyPdf(src, path.join(jobDir, stableName + '.pdf'))) jobsCopied++;
-  }
+  const src = e.pdfPaths.map((p) => path.join(ARCHIVE, p)).find((f) => fs.existsSync(f));
+  if (src) plan(src, path.join(jobDir, stableName + '.pdf'), e.archivedAt).kind = 'job';
 }
+for (const p of planned.values()) if (p.kind === 'job' && copyPdf(p.src, p.dest)) jobsCopied++;
 
 // ── Monitoring export ─────────────────────────────────────────────────────────
 for (const { key, submissionMonth, recordName, entries } of monGroups.values()) {
@@ -187,10 +191,41 @@ for (const { key, submissionMonth, recordName, entries } of monGroups.values()) 
   if (!srcPdf) continue;
 
   const dest = path.join(EXPORT, 'Monitoring', recordName, exportMonth + '.pdf');
+  plan(srcPdf, dest, '').kind = 'mon';
   if (copyPdf(srcPdf, dest)) monitoringCopied++;
 }
 
+// ── Clean up outdated copies ──────────────────────────────────────────────────
+// Only names this export produces: "<doc>_<title>_<JOBNO>.pdf" in that job's folder, the older
+// "<title> - <date>.pdf" / "<title> (..).pdf" job files, and Monitoring\<record>\<YYYY-MM>.pdf.
+const ours = (rel) => {
+  const parts = rel.split(path.sep), file = parts.at(-1), folder = parts.at(-2) || '';
+  if (parts[0] === 'Monitoring') return parts.length === 3 && /^\d{4}-\d{2}\.pdf$/i.test(file);
+  return parts.length >= 2 && (file.toLowerCase().endsWith('_' + folder.toLowerCase() + '.pdf') || / - \d{4}-\d{2}-\d{2}\.pdf$/i.test(file) || / \(.*\)\.pdf$/i.test(file));
+};
+const removed = [], foreign = [];
+const walk = (dir) => {
+  let list = []; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const d of list) {
+    const full = path.join(dir, d.name);
+    if (d.isDirectory()) {
+      walk(full);
+      if (!dryRun) { try { if (!fs.readdirSync(full).length) fs.rmdirSync(full); } catch {} }
+      continue;
+    }
+    if (!/\.pdf$/i.test(d.name) || planned.has(full.toLowerCase()) || held.has(full.toLowerCase())) continue;
+    const rel = path.relative(EXPORT, full);
+    if (!ours(rel)) { foreign.push(rel); continue; }
+    removed.push(rel);
+    if (!dryRun) { try { fs.rmSync(full); } catch (err) { console.warn('  could not remove:', rel, err.message); } }
+  }
+};
+walk(EXPORT);
+
 // ── Summary ───────────────────────────────────────────────────────────────────
-console.log(`export: ${path.resolve(EXPORT)}`);
-console.log(`jobs: ${jobsCopied} PDFs copied${jobsSkipped ? ', ' + jobsSkipped + ' skipped (no job number)' : ''}`);
+console.log(`export: ${path.resolve(EXPORT)}${dryRun ? '  (dry run -- nothing copied or removed)' : ''}`);
+console.log(`jobs: ${jobsCopied} PDFs copied${jobsSkipped ? ', ' + jobsSkipped + ' skipped (no job number)' : ''}${jobsHeld ? ', ' + jobsHeld + ' held back (prerequisite record not completed yet)' : ''}`);
 console.log(`monitoring: ${monitoringCopied} PDFs copied`);
+console.log(`outdated copies ${dryRun ? 'to remove' : 'removed'}: ${removed.length}`);
+for (const r of removed) console.log('  - ' + r);
+if (foreign.length) console.log(`left alone (not named by this export): ${foreign.length}\n` + foreign.map((r) => '  ? ' + r).join('\n'));

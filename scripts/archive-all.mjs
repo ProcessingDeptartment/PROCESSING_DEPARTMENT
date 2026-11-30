@@ -1,7 +1,7 @@
 // Run the whole archive in one go (MD/10_Archive-System.md). Each step only writes what is new or changed, so this
 // is safe to run as often as you like:
 //
-//   1. Superseded record templates    scripts/archive-record-defs.mjs     -> PROCESSING ARCHIVE\record-defs
+//   1. Record template revisions      scripts/archive-record-def-history.mjs -> PROCESSING ARCHIVE\record-defs
 //   2. Policies, procedures, SOPs,    scripts/archive-documents.mjs       -> PROCESSING ARCHIVE\policies ... , record-defs
 //      PRPs, current record templates
 //   3. All submitted records + CSV    scripts/archive-completed-records.mjs -> PROCESSING ARCHIVE\completed-records, csv
@@ -25,7 +25,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 
 const steps = [
-  { name: 'Superseded record templates', script: 'scripts/archive-record-defs.mjs' },
+  { name: 'Record template revisions (every version)', script: 'scripts/archive-record-def-history.mjs' },
   { name: 'Documents and current record templates', script: 'scripts/archive-documents.mjs' },
   { name: 'Submitted records and CSV files', script: 'scripts/archive-completed-records.mjs' },
   // Run the heavy DB step last: it holds a 237-table repeatable-read transaction for ~2-3 minutes,

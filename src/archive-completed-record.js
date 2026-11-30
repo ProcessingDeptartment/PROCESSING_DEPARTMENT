@@ -49,7 +49,7 @@ const isVerified = (e) => !!e && (e.status === 'verified' || !!e.verification);
 // (default: the job number); meta is kept on the index entry. Returns the index entry or null.
 // For job-based records the label is just the job number (no date suffix) so re-archiving the same job always
 // overwrites the previous file rather than accumulating a new one on each verification.
-function archiveSubmissions(recordKey, entries, { jobNo, name: pageName, date: day, meta, revisions, startDay } = {}) {
+function archiveSubmissions(recordKey, entries, { jobNo, name: pageName, date: day, meta, revisions, startDay, revision } = {}) {
   try {
     if (!Array.isArray(entries) || !entries.length) return null;
     const config = (revisions ? configForDay(recordKey, startDay || day, revisions) : null) || loadRecordConfig(recordKey) || {};
@@ -65,7 +65,7 @@ function archiveSubmissions(recordKey, entries, { jobNo, name: pageName, date: d
       : (stableDateFrom(entries[0]) || now.slice(0, 10));
     // Records with no job number (monitoring logs) are named by their first entry so two same-day verifications stay apart.
     const name = pageName || (jobNo ? String(jobNo) : 'entry-' + String(entries[0].id || '').slice(0, 8));
-    const title = [config.docCode, config.title || recordKey].filter(Boolean).join(' — ') + (jobNo ? ' · Job ' + jobNo : '') + ' · ' + date;
+    const title = [config.docCode, config.title || recordKey].filter(Boolean).join(' — ') + (revision != null ? ' · Rev ' + revision : '') + (jobNo ? ' · Job ' + jobNo : '') + ' · ' + date;
     return writeArchiveEntry({
       type: 'completed-record',
       key: recordKey,
@@ -73,7 +73,7 @@ function archiveSubmissions(recordKey, entries, { jobNo, name: pageName, date: d
       label: name,   // stable: just the job/entry id, no date suffix — re-archiving overwrites
       title,
       meta,
-      data: { recordKey, docCode: config.docCode || null, title: config.title || null, jobNo: jobNo || null, date, archivedAt: now, entries },
+      data: { recordKey, docCode: config.docCode || null, title: config.title || null, revision: revision ?? null, revisionDay: startDay || null, jobNo: jobNo || null, date, archivedAt: now, entries },
       html: buildHtmlPage({ title, archivedAt: now, bodyHtml: submissionToHtml(recordKey, jobNo, entries, config) }),
     });
   } catch (e) {

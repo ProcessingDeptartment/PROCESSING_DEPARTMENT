@@ -32,7 +32,7 @@ if (opt('--archive-out')) process.env.ARCHIVE_OUT = opt('--archive-out');   // b
 
 const require = createRequire(import.meta.url);
 const { archiveRoot, readIndex, safeSegment, beginBatch, endBatch, writeCsv, fieldLabels } = require('./archive-writer.js');
-const { archiveSubmissions, jobNoOf, loadRecordConfig } = require('../src/archive-completed-record.js');
+const { archiveSubmissions, jobNoOf, loadRecordConfig, configForDay } = require('../src/archive-completed-record.js');
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const subTable = (recordKey) => 'sub_' + recordKey.replace(/-/g, '_');
@@ -62,6 +62,24 @@ for (const r of allRevisions) {
   revisionsByKey.get(r.recordKey).push(r);
 }
 
+// Document revision in force on a day: the highest revision logged by the end of that day (SAST), else the
+// template's docRevisionStart. The same rule archive-record-def-history.mjs files templates under.
+const revLog = new Map();
+for (const r of await prisma.keyValue.findMany({ where: { key: { startsWith: 'document_revision:' } }, select: { key: true, value: true } })) {
+  let list; try { list = JSON.parse(r.value); } catch { continue; }
+  if (!Array.isArray(list)) continue;
+  revLog.set(r.key.slice('document_revision:'.length), list.map((e) => {
+    const t = Number(e.changedAt);
+    return { rev: Number(e.revisionNumber), at: Number.isFinite(t) ? (t < 1e12 ? t * 1000 : t) : Date.parse(e.changedAt) };
+  }).filter((e) => Number.isFinite(e.rev) && Number.isFinite(e.at)));
+}
+const revisionOn = (recordKey, day, cfg) => {
+  const end = Date.parse(day + 'T23:59:59.999+02:00');
+  const hits = (revLog.get(recordKey) || []).filter((e) => e.at <= end).sort((a, b) => a.rev - b.rev || a.at - b.at);
+  if (hits.length) return { revision: hits.at(-1).rev, revisionDate: new Date(hits.at(-1).at).toISOString().slice(0, 10) };
+  return { revision: Number.isInteger((cfg || {}).docRevisionStart) ? cfg.docRevisionStart : 1, revisionDate: null };
+};
+
 // submission id -> the verification that covers it (entries verified before `verification` was stamped on them).
 const events = await prisma.verificationEvent.findMany({
   where: onlyRecord ? { recordKey: onlyRecord } : {},
@@ -81,8 +99,8 @@ for (const ev of events) {
   }
 }
 
-const already = new Map();   // "<recordKey>|<label>" -> content hash of what is archived
-for (const e of readIndex(root)) if (e.type === 'completed-record') already.set(e.key + '|' + e.label, e.sha256 || '');
+const already = new Map();   // "<recordKey>|<label>" -> content hash + revision of what is archived
+for (const e of readIndex(root)) if (e.type === 'completed-record') already.set(e.key + '|' + e.label, (e.sha256 || '') + '|' + e.revision);
 
 let archived = 0, unchanged = 0, failed = 0, entriesTotal = 0, csvWritten = 0;
 if (!dryRun) beginBatch();
@@ -145,16 +163,18 @@ try {
       const hash = sha(JSON.stringify(g.entries));
       // Records with no job number (monitoring logs) get one page per day.
       const name = g.jobNo ? String(g.jobNo) : 'log';
-      const label = safeSegment(name + '_' + g.day);
-      if (!forceRegen && already.get(recordKey + '|' + label) === hash) { unchanged++; continue; }
-      if (dryRun) { archived++; n++; continue; }
       const startDay = g.entries
         .map(e => dayOf(e.submissionDate) || dayOf(e.submittedAt) || dayOf(e.createdAt))
         .filter(Boolean)
         .sort()[0] || g.day;
+      const revisions = revisionsByKey.get(recordKey) || [];
+      const { revision, revisionDate } = revisionOn(recordKey, startDay, configForDay(recordKey, startDay, revisions));
+      // Pages are filed under the job/entry name alone (archive-completed-record.js), so that is the index label.
+      if (!forceRegen && already.get(recordKey + '|' + safeSegment(name)) === hash + '|' + revision) { unchanged++; continue; }
+      if (dryRun) { archived++; n++; continue; }
       const entry = archiveSubmissions(recordKey, g.entries, {
-        jobNo: g.jobNo, name, date: g.day, meta: { sha256: hash },
-        revisions: revisionsByKey.get(recordKey) || [], startDay,
+        jobNo: g.jobNo, name, date: g.day, meta: { sha256: hash, revision, revisionDate, revisionDay: startDay },
+        revisions, startDay, revision,
       });
       if (entry) { archived++; n++; } else { failed++; console.warn('FAILED ' + recordKey + ' ' + label); }
     }
