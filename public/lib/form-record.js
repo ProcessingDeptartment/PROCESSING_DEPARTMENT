@@ -2296,10 +2296,15 @@
           const col = k => roster.columns.find(c => c.key === k);
           const inp = k => { const c = col(k); return c ? fieldInputHtml(`${ns}_roster_${idx}_${k}`, c, row[k], row) : ''; };
           const hid = k => `<input type="hidden" id="${ns}_roster_${idx}_${k}" value="${esc(row[k] == null ? '' : row[k])}">`;
+          const binCol = roster.binIdColumn ? col(roster.binIdColumn) : null;
+          const binEditable = binCol && binCol.deriveEditable;
+          const binCodeCell = binEditable
+            ? `<span class="fr-bin-codecell fr-bin-codecell-edit"><span data-col="${esc(roster.binIdColumn || '')}">${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span></span>`
+            : `<span class="fr-bin-codecell"><span class="fr-bin-code" data-bin-codechip>${esc(code)}</span>
+              <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span></span>`;
           return `<div class="fr-roster-row fr-bin-row" data-roster-row="${idx}" data-state="todo">
             ${hid(fg.column)}${fg.seqColumn ? hid(fg.seqColumn) : ''}
-            <span class="fr-bin-codecell"><span class="fr-bin-code" data-bin-codechip>${esc(code)}</span>
-              <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span></span>
+            ${binCodeCell}
             <span class="fr-bin-cell" data-col="binWeightStart">${inp('binWeightStart')}</span>
             <span class="fr-bin-cell fr-bin-tick" data-col="startConfirmed">${inp('startConfirmed')}</span>
             <span class="fr-bin-cell fr-bin-boxes" data-boxes-for="${ns}_roster_${idx}_fullBoxWeight">
@@ -3152,7 +3157,7 @@
           if (slideCur > rows.length - 1) slideCur = rows.length - 1;
           if (slideCur < 0) slideCur = 0;
         }
-        container.innerHTML = (roster.fixedGroups ? `<div class="fr-bin-row fr-bin-thead" aria-hidden="true"><span>Bin</span><span>Start kg</span><span>Confirm kg</span><span>Full boxes</span><span>Final kg</span><span>Graded kg</span></div>` : '')
+        container.innerHTML = (roster.fixedGroups ? `<div class="fr-bin-row fr-bin-thead" aria-hidden="true"><span>${esc(roster.rowTitle || 'Bin')}</span><span>Start kg</span><span>Confirm kg</span><span>Full boxes</span><span>Final kg</span><span>Graded kg</span></div>` : '')
           + rows.map((r, i) => rosterRowHtml(ns, i, r, roster)).join('');
 
               if (typeof wireYesNo === 'function') wireYesNo(container);
@@ -3628,6 +3633,11 @@
           const r = readRow(Number(tr.dataset.rosterRow));
           const chip = tr.querySelector('[data-bin-codechip]');
           if (chip) chip.textContent = roster.binIdColumn ? String(r[roster.binIdColumn] || '') : '';
+          const binColDef = roster.binIdColumn ? (roster.columns || []).find(c => c.key === roster.binIdColumn) : null;
+          if (binColDef && binColDef.deriveEditable) {
+            const binInp = tr.querySelector(`[data-col="${CSS.escape(roster.binIdColumn)}"] input`);
+            if (binInp && !String(binInp.value).trim()) binInp.value = String(r[roster.binIdColumn] || '');
+          }
           const n = nBoxes(r.fullBoxWeight).length;
           const kg = sumNumList(r.fullBoxWeight);
           const sum = tr.querySelector('[data-bin-boxsum]');
