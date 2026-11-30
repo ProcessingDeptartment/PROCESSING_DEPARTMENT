@@ -101,19 +101,25 @@ async function main() {
          AND table_name NOT IN ('KeyValue', 'SubmissionDateField', '_prisma_migrations')
        ORDER BY table_name`
     )).map((r) => r.t);
-    // All tables in ONE statement (json_agg per table, UNION ALL) -- 185 separate round trips to
-    // Neon took ~110s; this is one. Rows come back as JSON, so dates/times are already ISO strings.
+    // Rows come back as JSON, so dates/times are already ISO strings.
     // Ordered by each table's first column (id / recordKey) so output is stable run to run.
+    // Chunked into groups of 25 to avoid Supabase's per-statement timeout (57014).
     const firstCol = new Map((await tx.$queryRawUnsafe(
       `SELECT table_name AS t, column_name AS c FROM information_schema.columns
        WHERE table_schema = 'public' AND ordinal_position = 1`
     )).map((r) => [r.t, r.c]));
     const relational = {}, counts = { KeyValue: keyValues.length, SubmissionDateField: dateFields.length };
-    const rowsByTable = names.length ? await tx.$queryRawUnsafe(
-      names.map((t) =>
-        `SELECT '${t}' AS t, COALESCE(json_agg(x ORDER BY x."${firstCol.get(t)}"), '[]'::json) AS rows FROM "${t}" x`
-      ).join(' UNION ALL ')
-    ) : [];
+    const CHUNK = 25;
+    const rowsByTable = [];
+    for (let i = 0; i < names.length; i += CHUNK) {
+      const chunk = names.slice(i, i + CHUNK);
+      const rows = await tx.$queryRawUnsafe(
+        chunk.map((t) =>
+          `SELECT '${t}' AS t, COALESCE(json_agg(x ORDER BY x."${firstCol.get(t)}"), '[]'::json) AS rows FROM "${t}" x`
+        ).join(' UNION ALL ')
+      );
+      rowsByTable.push(...rows);
+    }
     for (const { t, rows } of rowsByTable) {
       counts[t] = rows.length;
       if (rows.length) relational[t] = rows;
