@@ -2298,8 +2298,15 @@
           const hid = k => `<input type="hidden" id="${ns}_roster_${idx}_${k}" value="${esc(row[k] == null ? '' : row[k])}">`;
           const binCol = roster.binIdColumn ? col(roster.binIdColumn) : null;
           const binEditable = binCol && binCol.deriveEditable;
+          // deriveEditable: chip shows derived code by default; "Edit" reveals the input (deliberate override).
+          // Reset button restores the derived value and returns to chip view.
           const binCodeCell = binEditable
-            ? `<span class="fr-bin-codecell fr-bin-codecell-edit"><span data-col="${esc(roster.binIdColumn || '')}">${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span></span>`
+            ? `<span class="fr-bin-codecell fr-bin-codecell-edit">
+                <span class="fr-bin-code" data-bin-codechip>${esc(code)}</span>
+                <button type="button" class="fr-bin-editbtn no-print" data-bin-code-edit aria-label="Edit bin code">Edit</button>
+                <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}
+                  <button type="button" class="fr-bin-resetbtn no-print" data-bin-code-reset aria-label="Reset bin code">Reset</button></span>
+              </span>`
             : `<span class="fr-bin-codecell"><span class="fr-bin-code" data-bin-codechip>${esc(code)}</span>
               <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span></span>`;
           return `<div class="fr-roster-row fr-bin-row" data-roster-row="${idx}" data-state="todo">
@@ -3632,11 +3639,18 @@
         container.querySelectorAll('.fr-bin-row[data-roster-row]').forEach(tr => {
           const r = readRow(Number(tr.dataset.rosterRow));
           const chip = tr.querySelector('[data-bin-codechip]');
-          if (chip) chip.textContent = roster.binIdColumn ? String(r[roster.binIdColumn] || '') : '';
           const binColDef = roster.binIdColumn ? (roster.columns || []).find(c => c.key === roster.binIdColumn) : null;
           if (binColDef && binColDef.deriveEditable) {
-            const binInp = tr.querySelector(`[data-col="${CSS.escape(roster.binIdColumn)}"] input`);
-            if (binInp && !String(binInp.value).trim()) binInp.value = String(r[roster.binIdColumn] || '');
+            // Only update chip when in chip-view mode (edit span is hidden); never stomp a manual edit in progress.
+            const inputSpan = roster.binIdColumn ? tr.querySelector(`[data-col="${CSS.escape(roster.binIdColumn)}"]`) : null;
+            const inEditMode = inputSpan && !inputSpan.hidden;
+            if (!inEditMode) {
+              if (chip) chip.textContent = roster.binIdColumn ? String(r[roster.binIdColumn] || '') : '';
+              const binInp = inputSpan && inputSpan.querySelector('input');
+              if (binInp && !String(binInp.value).trim()) binInp.value = String(r[roster.binIdColumn] || '');
+            }
+          } else {
+            if (chip) chip.textContent = roster.binIdColumn ? String(r[roster.binIdColumn] || '') : '';
           }
           const n = nBoxes(r.fullBoxWeight).length;
           const kg = sumNumList(r.fullBoxWeight);
@@ -3647,6 +3661,44 @@
         });
       }
       if (fg) { paintBinRows(); container.addEventListener('input', paintBinRows); }
+
+      // deriveEditable bin code: Edit button reveals input, Reset restores derived value and returns to chip.
+      if (fg) {
+        container.addEventListener('click', (e) => {
+          const editBtn = e.target.closest('[data-bin-code-edit]');
+          if (editBtn) {
+            const cell = editBtn.closest('.fr-bin-codecell-edit');
+            if (!cell) return;
+            const chip = cell.querySelector('[data-bin-codechip]');
+            const inputSpan = cell.querySelector('[data-col]');
+            if (chip) chip.hidden = true;
+            editBtn.hidden = true;
+            if (inputSpan) { inputSpan.hidden = false; const inp = inputSpan.querySelector('input'); if (inp) inp.focus(); }
+          }
+          const resetBtn = e.target.closest('[data-bin-code-reset]');
+          if (resetBtn) {
+            const cell = resetBtn.closest('.fr-bin-codecell-edit');
+            if (!cell) return;
+            const chip = cell.querySelector('[data-bin-codechip]');
+            const inputSpan = cell.querySelector('[data-col]');
+            const editBtn = cell.querySelector('[data-bin-code-edit]');
+            const inp = inputSpan && inputSpan.querySelector('input');
+            if (inp) {
+              // compute derived value and restore
+              const tr = resetBtn.closest('[data-roster-row]');
+              const r = tr ? readRow(Number(tr.dataset.rosterRow)) : null;
+              const binColDef = roster.binIdColumn ? (roster.columns || []).find(c => c.key === roster.binIdColumn) : null;
+              const derived = r && binColDef ? computeRowDerived(binColDef, r) : '';
+              inp.value = derived;
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            if (chip) { chip.hidden = false; }
+            if (editBtn) { editBtn.hidden = false; }
+            if (inputSpan) { inputSpan.hidden = true; }
+          }
+        });
+      }
+
       // The whole Confirm box is the tap target, not just the small checkbox.
       container.addEventListener('click', (e) => {
         const box = fg && e.target.closest && e.target.closest('.fr-bin-tick .fr-confirm');
