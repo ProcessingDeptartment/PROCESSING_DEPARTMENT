@@ -56,6 +56,11 @@ const path = require('path');
 const crypto = require('crypto');
 
 const DEF_TABLES = ['RecordDefinition', 'RecordSectionDef', 'RecordFieldDef', 'RecordAutofillDef'];
+// Append-only history (rows are added, never edited): kept once in history/<table>/<YYYY-MM>.jsonl beside the
+// backups, and each run downloads only the rows added since the last run. KeyValueHistory stores the whole list
+// before and after every save, so re-downloading it each time is what made the backup ~100 MB.
+const APPEND_ONLY = ['KeyValueHistory', 'SubmissionHistory'];
+const LOOKBACK = 500;   // ids are handed out before commit, so a row can land just below the last id seen
 const { PrismaClient } = require('@prisma/client');
 
 function outDir() {
@@ -89,6 +94,10 @@ async function main() {
   const prisma = new PrismaClient();
   const dir = outDir();
   fs.mkdirSync(dir, { recursive: true });
+  const histRoot = path.join(dir, 'history');
+  const histStateFile = path.join(histRoot, 'state.json');
+  let histState = {};
+  try { histState = JSON.parse(fs.readFileSync(histStateFile, 'utf8')); } catch {}
 
   // One snapshot for everything (see header). Raw SQL for the relational tables: there are 180+
   // generated models and their names are only known at runtime.
@@ -100,25 +109,63 @@ async function main() {
        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
          AND table_name NOT IN ('KeyValue', 'SubmissionDateField', '_prisma_migrations')
        ORDER BY table_name`
-    )).map((r) => r.t);
+    )).map((r) => r.t).filter((t) => !APPEND_ONLY.includes(t));
+
+    // Append-only history: only rows not already saved (see APPEND_ONLY), read by id in pages.
+    const hist = {};
+    for (const t of APPEND_ONLY) {
+      const st = histState[t] || { lastId: 0, recent: [] };
+      const known = new Set(st.recent);
+      // Ids first (tiny), then the full rows of just the missing ones, 50 to a request.
+      const ids = (await tx.$queryRawUnsafe(`SELECT id FROM "${t}" WHERE id > ${Math.max(0, st.lastId - LOOKBACK)} ORDER BY id`))
+        .map((r) => Number(r.id)).filter((id) => !known.has(id));
+      const fresh = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const [{ rows }] = await tx.$queryRawUnsafe(
+          `SELECT COALESCE(json_agg(x ORDER BY x.id), '[]'::json) AS rows FROM "${t}" x WHERE x.id = ANY($1::int[])`, ids.slice(i, i + 50));
+        fresh.push(...rows);
+      }
+      const [{ n }] = await tx.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${t}"`);
+      hist[t] = { fresh, dbCount: n };
+    }
     // Rows come back as JSON, so dates/times are already ISO strings.
     // Ordered by each table's first column (id / recordKey) so output is stable run to run.
-    // Chunked into groups of 25 to avoid Supabase's per-statement timeout (57014).
+    // Every reply is kept small, by TIME and by SIZE: Supabase cancels a long statement (57014) and drops the
+    // connection on a very large reply. Small tables go 25 to a statement; a large table (KeyValueHistory keeps the
+    // whole list before and after every save, so it grows fast) is read in pages of about PAGE_BYTES each.
     const firstCol = new Map((await tx.$queryRawUnsafe(
       `SELECT table_name AS t, column_name AS c FROM information_schema.columns
        WHERE table_schema = 'public' AND ordinal_position = 1`
     )).map((r) => [r.t, r.c]));
+    const sizes = new Map((await tx.$queryRawUnsafe(
+      `SELECT c.relname AS t, pg_total_relation_size(c.oid)::bigint AS bytes, GREATEST(c.reltuples, 0)::bigint AS rows
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r'`
+    )).map((r) => [r.t, { bytes: Number(r.bytes), rows: Number(r.rows) }]));
+    const BIG = 4 * 1024 * 1024, PAGE_BYTES = 8 * 1024 * 1024, CHUNK = 25;
     const relational = {}, counts = { KeyValue: keyValues.length, SubmissionDateField: dateFields.length };
-    const CHUNK = 25;
+    const small = names.filter((t) => ((sizes.get(t) || {}).bytes || 0) < BIG);
+    const large = names.filter((t) => !small.includes(t));
     const rowsByTable = [];
-    for (let i = 0; i < names.length; i += CHUNK) {
-      const chunk = names.slice(i, i + CHUNK);
-      const rows = await tx.$queryRawUnsafe(
+    for (let i = 0; i < small.length; i += CHUNK) {
+      const chunk = small.slice(i, i + CHUNK);
+      rowsByTable.push(...await tx.$queryRawUnsafe(
         chunk.map((t) =>
           `SELECT '${t}' AS t, COALESCE(json_agg(x ORDER BY x."${firstCol.get(t)}"), '[]'::json) AS rows FROM "${t}" x`
         ).join(' UNION ALL ')
-      );
-      rowsByTable.push(...rows);
+      ));
+    }
+    for (const t of large) {
+      const { bytes, rows: est } = sizes.get(t);
+      const perPage = Math.max(1, Math.floor(PAGE_BYTES / Math.max(1, bytes / Math.max(1, est))));
+      const all = [];
+      for (let off = 0; ; off += perPage) {
+        const [{ rows }] = await tx.$queryRawUnsafe(
+          `SELECT COALESCE(json_agg(x ORDER BY x."${firstCol.get(t)}"), '[]'::json) AS rows
+           FROM (SELECT * FROM "${t}" ORDER BY "${firstCol.get(t)}" LIMIT ${perPage} OFFSET ${off}) x`);
+        all.push(...rows);
+        if (rows.length < perPage) break;
+      }
+      rowsByTable.push({ t, rows: all });
     }
     for (const { t, rows } of rowsByTable) {
       counts[t] = rows.length;
@@ -127,9 +174,32 @@ async function main() {
     const migrations = (await tx.$queryRawUnsafe(
       `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY started_at`
     )).map((r) => r.n);
-    return { keyValues, dateFields, relational, counts, migrations };
+    return { keyValues, dateFields, relational, counts, migrations, hist };
   }, { isolationLevel: 'RepeatableRead', maxWait: 30000, timeout: 900000 });
-  const { keyValues, dateFields, relational, counts, migrations } = snap;
+  const { keyValues, dateFields, relational, counts, migrations, hist } = snap;
+
+  // Append the new history rows to their month files, then check the files hold exactly what the database holds.
+  const historyOut = {}, histBad = [];
+  for (const t of APPEND_ONLY) {
+    const { fresh, dbCount } = hist[t];
+    const tDir = path.join(histRoot, t);
+    fs.mkdirSync(tDir, { recursive: true });
+    const byMonth = new Map();
+    for (const r of fresh) { const m = String(r.at || '').slice(0, 7) || 'unknown'; if (!byMonth.has(m)) byMonth.set(m, []); byMonth.get(m).push(r); }
+    for (const [m, rows] of byMonth) fs.appendFileSync(path.join(tDir, m + '.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+    const st = histState[t] || { lastId: 0, recent: [] };
+    const ids = [...st.recent, ...fresh.map((r) => r.id)];
+    histState[t] = { lastId: Math.max(st.lastId, ...fresh.map((r) => r.id)), recent: ids.slice(-2000) };
+    let saved = 0;
+    for (const f of fs.readdirSync(tDir).filter((f) => f.endsWith('.jsonl'))) {
+      const buf = fs.readFileSync(path.join(tDir, f));
+      for (let i = 0; i < buf.length; i++) if (buf[i] === 10) saved++;
+    }
+    if (saved !== dbCount) histBad.push(`${t} (files ${saved}, database ${dbCount})`);
+    counts[t] = dbCount;
+    historyOut[t] = { dir: 'history/' + t, rows: dbCount, lastId: histState[t].lastId, addedThisRun: fresh.length };
+  }
+  fs.writeFileSync(histStateFile, JSON.stringify(histState), 'utf8');
 
   // Definition layer -> its own content-addressed file (see header).
   const defTables = {};
@@ -147,6 +217,7 @@ async function main() {
     counts,
     migrations,
     definitions: { file: defFile, sha256: defHash },
+    history: historyOut,
     KeyValue: keyValues,
     SubmissionDateField: dateFields,
     relational
@@ -164,8 +235,9 @@ async function main() {
   const defCheckRaw = fs.readFileSync(defPath, 'utf8');
   const defCheck = JSON.parse(defCheckRaw);
   if (crypto.createHash('sha256').update(defCheckRaw, 'utf8').digest('hex') !== check.definitions.sha256) bad.push('definitions (hash)');
+  bad.push(...histBad);
   for (const [t, n] of Object.entries(counts)) {
-    if (t === 'KeyValue' || t === 'SubmissionDateField') continue;
+    if (t === 'KeyValue' || t === 'SubmissionDateField' || APPEND_ONLY.includes(t)) continue;
     const got = DEF_TABLES.includes(t) ? (defCheck[t] || []).length : ((check.relational || {})[t] || []).length;
     if (got !== n) bad.push(t);
   }
@@ -179,6 +251,7 @@ async function main() {
   console.log(`      KeyValue: ${keyValues.length}   SubmissionDateField: ${dateFields.length}`);
   console.log(`      relational: ${relRows} rows across ${nonEmpty} non-empty of ${relTables} tables   (schema: ${migrations[migrations.length - 1] || 'unknown'})`);
   console.log(`      definitions: ${defFile}  (${defIsNew ? 'NEW - definitions changed since last backup' : 'unchanged, reused'})`);
+  for (const [t, h] of Object.entries(historyOut)) console.log(`      ${t}: ${h.addedThisRun} new row(s) added, ${h.rows} in total  (history\\${t})`);
   if (!ok) console.log(`      MISMATCH after re-read: ${bad.join(', ')}`);
   console.log(`      -> ${dir}`);
 
