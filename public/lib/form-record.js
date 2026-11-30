@@ -2797,7 +2797,11 @@
               const val = cell[g.sum];
               inp.value = (val == null || val === '') ? '' : String(val);
             } else {
-              inp.value = computeRowDerived(c, cur);
+              if (c.deriveEditable) {
+                if (!String(inp.value).trim()) inp.value = computeRowDerived(c, cur);
+              } else {
+                inp.value = computeRowDerived(c, cur);
+              }
             }
           });
         });
@@ -2813,7 +2817,10 @@
       const confirmCols = roster.columns.filter(c => c.type === 'confirm');
       const lockCols = roster.columns.filter(c => c.lockUntil);
       function isConfirmedFor(cur, colKey) {
-        return confirmCols.some(k => k.confirms === colKey && cur[k.key] === 'Yes');
+        return confirmCols.some(k => {
+          const cf = Array.isArray(k.confirms) ? k.confirms : [k.confirms];
+          return cf.includes(colKey) && cur[k.key] === 'Yes';
+        });
       }
       function setCarryHint(inp, text) {
         let hint = el(inp.id + '__hint');
@@ -2896,8 +2903,8 @@
             });
           });
           confirmCols.forEach(c => {
-            const target = c.confirms ? el(fid(i, c.confirms)) : null;
-            if (target) target.readOnly = cur[c.key] === 'Yes';
+            const cfArr = c.confirms ? (Array.isArray(c.confirms) ? c.confirms : [c.confirms]) : [];
+            cfArr.map(k => el(fid(i, k))).filter(Boolean).forEach(t => { t.readOnly = cur[c.key] === 'Yes'; });
           });
         });
       }
@@ -2930,10 +2937,12 @@
         const hidden = el(cb.dataset.confirmFor);
         if (!hidden) return;
         const col = confirmCols.find(c => cb.dataset.confirmFor.endsWith('_' + c.key));
-        const target = col && col.confirms ? el(cb.dataset.confirmFor.slice(0, -col.key.length) + col.confirms) : null;
-        if (cb.checked && target && !String(target.value).trim()) {
+        const prefix = col ? cb.dataset.confirmFor.slice(0, -col.key.length) : '';
+        const cfArr = col && col.confirms ? (Array.isArray(col.confirms) ? col.confirms : [col.confirms]) : [];
+        const emptyTarget = cfArr.map(k => el(prefix + k)).find(t => t && !String(t.value).trim());
+        if (cb.checked && emptyTarget) {
           cb.checked = false;
-          toast('Enter the start weight before confirming it.');
+          toast(cfArr.length > 1 ? 'Enter the bin code and start weight before confirming.' : 'Enter the start weight before confirming it.');
           return;
         }
         hidden.value = cb.checked ? 'Yes' : '';
@@ -3999,6 +4008,8 @@
           ${sec.fields.map(f => {
             const _fid = `fr_f_${f.key}`;
             const _fval = existing ? (existing.values[f.key] ?? '') : (f.defaultNow ? new Date().toISOString().slice(0,10) : (f.default || ''));
+            if (f.hidden) return `<input type="hidden" id="${_fid}" value="${esc(_fval)}">`;
+
             // time+nowButton: plain native input (flat single line, no custom picker bubbles)
             // segmented in sections: native radio inputs styled as buttons (works on all devices)
             let _finp;
@@ -4584,7 +4595,10 @@
           rosterRowsByIndex[i].forEach((r, idx) => {
             rosterCols.forEach((c) => {
               if (c.type === 'batchseq') r[c.key] = formatBatchSeq(batchSeqDate, idx);
-              else if ((c.type === 'derived' || c.deriveJoin || c.deriveDuration) && !c.deriveGroupSum) r[c.key] = computeRowDerived(c, r);
+              else if ((c.type === 'derived' || c.deriveJoin || c.deriveDuration) && !c.deriveGroupSum) {
+                if (c.deriveEditable) { if (!String(r[c.key] || '').trim()) r[c.key] = computeRowDerived(c, r); }
+                else r[c.key] = computeRowDerived(c, r);
+              }
             });
           });
         });
