@@ -189,7 +189,11 @@ async function main() {
       file: path.basename(file), sizeKb: Number(kb), ok,
       rows: Object.values(counts).reduce((a, b) => a + b, 0), host: require('os').hostname(),
     } });
-  } catch (e) { console.warn('      (could not log run to BackupRun:', e.message.split('\n')[0] + ')'); }
+  } catch (e) {
+    // Prisma messages start with a blank line; show the code and the last non-empty line.
+    const msg = e.message.split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
+    console.warn(`      (could not log run to BackupRun: ${e.code ? e.code + ' ' : ''}${msg})`);
+  }
 
   await prisma.$disconnect();
   if (!ok) process.exit(1);
