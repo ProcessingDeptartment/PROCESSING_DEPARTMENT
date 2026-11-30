@@ -1856,7 +1856,7 @@
           if (!counts) return;
           table.querySelectorAll('[data-photos-for]').forEach((td) => {
             const n = counts[td.dataset.photosFor] || 0;
-            td.textContent = n ? '?? ' + n : '';
+            td.textContent = n ? '📷 ' + n : '';
           });
         });
       }
