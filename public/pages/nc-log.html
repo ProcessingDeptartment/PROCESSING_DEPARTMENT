@@ -31,6 +31,8 @@
   th{ background:#fbfbfa; font-size:11px; text-transform:uppercase; letter-spacing:.03em; color:#5c6771; cursor:pointer; user-select:none; white-space:nowrap; }
   th.nosort{ cursor:default; }
   th .arr{ color:#a9763a; }
+  .btn-delete{ border-color:#e0b4b4; color:#a3352d; }
+  .btn-delete:hover{ background:#fbe8e6; }
   tr.hl-critical td{ background:#fef2f2; }
   tr.hl-major td{ background:#fffbeb; }
   tr.closed td{ color:#7a848d; }
@@ -145,7 +147,7 @@
   var NC_VIEWER_ROLES = ['QA_MANAGER', 'PRODUCTION_MANAGER', 'QUALITY_SUPERVISOR', 'SHIFT_MANAGER', 'PRODUCTION_SUPERVISOR', 'ADMIN', 'ADMINISTRATOR'];
   var NC_EDITOR_ROLES = ['QA_MANAGER', 'PRODUCTION_MANAGER', 'ADMIN', 'ADMINISTRATOR'];
   var NC_CLOSER_ROLES = ['QA_MANAGER', 'PRODUCTION_MANAGER', 'QUALITY_SUPERVISOR', 'ADMIN', 'ADMINISTRATOR'];
-  var NC_DELETE_ROLES = ['ADMIN', 'ADMINISTRATOR'];
+  var NC_DELETE_ROLES = ['ADMINISTRATOR'];
 
   // --- Auth gate ---
   var _authUser = window.Auth && window.Auth.getCurrentUser && window.Auth.getCurrentUser();
@@ -257,7 +259,9 @@
         + (r.lastRecordUpdateAt && r.status !== 'closed' ? '<br><span class="badge b-in_progress" title="' + esc('Record edited ' + fmt(r.lastRecordUpdateAt) + ' by ' + (r.lastRecordUpdateBy || '')) + '">🔄 Record updated</span>' : '') + '</td>'
         + '<td title="' + esc(r.correctiveAction) + '">' + esc(trunc(r.correctiveAction, 60)) + '</td>'
         + '<td>' + (r.status === 'closed' ? esc(r.closedBy || '') + (r.closedAt ? '<br>' + fmt(r.closedAt) : '') : '') + '</td>'
-        + '<td><button type="button" class="btn" data-id="' + r.id + '">View / Edit</button></td></tr>';
+        + '<td><button type="button" class="btn" data-id="' + r.id + '">View / Edit</button>'
+        + (canDelete() ? ' <button type="button" class="btn btn-delete" data-delete-id="' + r.id + '" data-delete-ref="' + esc(r.ncRef) + '">Delete</button>' : '')
+        + '</td></tr>';
     }).join('');
   }
   $('headRow').addEventListener('click', function (e) {
@@ -266,8 +270,20 @@
     sortDir = k === sortKey ? -sortDir : 1; sortKey = k; render();
   });
   $('rows').addEventListener('click', function (e) {
+    var del = e.target.closest('button[data-delete-id]');
+    if (del) { deleteNC(+del.getAttribute('data-delete-id'), del.getAttribute('data-delete-ref')); return; }
     var b = e.target.closest('button[data-id]'); if (b) openView(+b.getAttribute('data-id'));
   });
+
+  async function deleteNC(id, ref) {
+    if (!confirm('Permanently delete ' + ref + '? This cannot be undone.')) return;
+    try {
+      var res = await api('/api/nc/' + id, { method: 'DELETE' });
+      if (!res.ok) { var j = await res.json().catch(function(){return{};}); alert('Could not delete: ' + (j.error || res.status)); return; }
+      rows = rows.filter(function (r) { return r.id !== id; });
+      render();
+    } catch (e) { alert('Delete failed: ' + e.message); }
+  }
 
   async function load() {
     renderHead();
