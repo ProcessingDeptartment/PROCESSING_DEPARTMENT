@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Print entry</title>
-<script src="../lib/pdf-cover.js?v=6"></script>
+<script src="../lib/pdf-cover.js?v=7"></script>
 <script src="../lib/palette-map.js?v=2"></script>
 <link rel="stylesheet" href="../styles/record-theme.css?v=tv52">
 </head>
@@ -26,13 +26,13 @@
   if (!rec || !q.get('entry')) { document.body.style.visibility = 'visible'; document.body.textContent = 'Missing record or entry.'; return; }
 
   var common = [
-    'doc-header.js?v=5', 'master-index-data.js?v=4', 'data-store.js?v=5', 'job-status.js?v=2', 'api-backend.js?v=19'
+    'doc-header.js?v=5', 'master-index-data.js?v=10', 'data-store.js?v=5', 'job-status.js?v=4', 'api-backend.js?v=19'
   ];
-  var formOnly = ['lookups.js?v=4', 'auth.js?v=7', 'login-ui.js?v=8', 'document-revision.js?v=3', 'traceability.js?v=12',
-    'signoff-block.js?v=8', 'permission-rules.js?v=8', 'nc-raise.js?v=5', 'delete-submission-modal.js?v=1',
-    'time-picker.js?v=2', 'spec-gate.js?v=4', 'compute/registry.js?v=1', 'entry-log.js?v=3', 'form-record.js?v=157'];
-  var logOnly = ['auth.js?v=7', 'login-ui.js?v=8', 'spec-registry.js?v=2', 'document-revision.js?v=3', 'traceability.js?v=12',
-    'signoff-block.js?v=8', 'nc-raise.js?v=5', 'time-picker.js?v=2', 'spec-gate.js?v=4', 'monitoring-log.js?v=97'];
+  var formOnly = ['lookups.js?v=4', 'auth.js?v=7', 'login-ui.js?v=8', 'document-revision.js?v=4', 'traceability.js?v=12',
+    'signoff-block.js?v=8', 'permission-rules.js?v=8', 'nc-raise.js?v=8', 'delete-submission-modal.js?v=1',
+    'time-picker.js?v=2', 'spec-gate.js?v=4', 'compute/registry.js?v=1', 'entry-log.js?v=4', 'form-record.js?v=180'];
+  var logOnly = ['auth.js?v=7', 'login-ui.js?v=8', 'spec-registry.js?v=2', 'document-revision.js?v=4', 'traceability.js?v=12',
+    'signoff-block.js?v=8', 'nc-raise.js?v=8', 'time-picker.js?v=2', 'spec-gate.js?v=4', 'monitoring-log.js?v=124'];
   var files = common.concat(engine === 'log' ? logOnly : formOnly);
 
   // download all scripts at once, execute them in order (async=false keeps the order)

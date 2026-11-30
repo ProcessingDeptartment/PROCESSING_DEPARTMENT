@@ -442,6 +442,9 @@ if (skippedDeleted) console.log('entries deleted from the database, no PDF made:
     const printId = m ? decodeURIComponent(m[1]) : null;
     if (!printId || entryCache.has('formrecord:' + job.entry.key + ':' + printId)) continue;
     let entries; try { entries = (JSON.parse(fs.readFileSync(path.join(ARCHIVE, job.entry.jsonPath), 'utf8')).entries || []).filter((x) => x && x.id); } catch { continue; }
+    // The archive marks entries "verified"; live entries stay "submitted" with a separate verification, which is what
+    // the engines count (a "verified" status drops the entry from Dry Monitoring's check history).
+    entries = entries.map((x) => (x.status === 'verified' ? { ...x, status: 'submitted' } : x));
     if (!entries.length) continue;
     for (const prefix of ['formrecord:', 'monitoring_log:']) entryCache.set(prefix + job.entry.key + ':' + printId, JSON.stringify({ key: prefix + job.entry.key, value: JSON.stringify(entries) }));
     console.log(`  archived copy: ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} for ${job.entry.key} / ${printId}`);

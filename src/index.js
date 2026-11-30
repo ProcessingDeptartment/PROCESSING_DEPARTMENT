@@ -52,6 +52,7 @@ const { syncSubmissionDates } = require('./submission-dates');
 const { syncGovernanceKey, isGovernanceKey } = require('./governance-store');
 const { maybeArchiveOnVerify, jobNoOf } = require('./archive-completed-record');
 const dryGuard = require('./drying-process-guard');
+const entryLossGuard = require('./entry-loss-guard');
 const crateGuard = require('./crate-number-guard');
 const stockGuard = require('./dry-stock-guard');
 
@@ -247,8 +248,14 @@ async function handlePut(req, res) {
     await prisma.$transaction(async (tx) => {
       // Two tablets submitting for the same job queue on this lock, so they cannot get the same crate / steam / stage numbers.
       if (isCrateKey || isStockKey || isDryKey) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${req.params.key}))`;
+      if (entryLossGuard.isListKey(req.params.key)) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${req.params.key}))`;
       const prev = await tx.keyValue.findUnique({ where: { key: req.params.key } });
       const prevValue = await storedValue(tx, req.params.key, prev);
+      const lossCheck = entryLossGuard.guardWrite(req.params.key, prevValue, value);
+      if (!lossCheck.ok) {
+        console.warn('PUT', req.params.key, 'REFUSED by entry-loss guard: would drop', lossCheck.lost.length, 'submitted entries', who(req), lossCheck.lost.slice(0, 20));
+        throw Object.assign(new Error('entry-loss guard'), { guard: lossCheck });
+      }
       if (isDryKey) {   // authoritative pass under the lock (the first pass above only gave an early refusal)
         const g = dryGuard.guardWrite(prevValue, clientValue);
         if (!g.ok) throw Object.assign(new Error('drying guard'), { guard: g });
