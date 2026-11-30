@@ -15,6 +15,7 @@ function getTransport() {
         ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
         : undefined,
       tls: { ciphers: 'SSLv3' },
+      family: 4,
     });
   }
   return _transport;
