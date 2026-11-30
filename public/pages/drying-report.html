@@ -50,6 +50,18 @@
   @media (max-width:760px){ .grid2{ grid-template-columns:1fr; } }
   .warn{ background:#fbf0dc; color:#8a5a10; border-radius:4px; padding:8px 11px; font-size:12px; margin-top:8px; }
   .statbig{ font-family:var(--mono); font-size:20px; font-weight:700; }
+  .chk-banner{ padding:8px 11px; border-radius:4px; font-size:13px; font-weight:600; margin-bottom:12px; cursor:pointer; display:inline-block; }
+  .chk-banner.ok{ background:#dcfce7; color:#15803d; }
+  .chk-banner.issues{ background:#fbf0dc; color:#8a5a10; }
+  .chk-list{ margin-top:6px; }
+  .chk-row{ display:flex; gap:8px; align-items:flex-start; padding:5px 0; border-bottom:1px solid var(--line-soft); font-size:13px; }
+  .chk-row:last-child{ border-bottom:none; }
+  .chk-dot{ flex:none; width:8px; height:8px; border-radius:50%; margin-top:4px; }
+  .chk-dot.error{ background:#b91c1c; }
+  .chk-dot.warn{ background:#a16207; }
+  .chk-dot.info{ background:#0369a1; }
+  .chk-src{ color:#6b7680; font-size:11px; white-space:nowrap; margin-left:auto; padding-left:8px; }
+  .jd-amber{ color:#8a5a10; font-weight:600; font-style:italic; }
   @media print{
     .no-print{ display:none !important; }
     .cr-top{ background:#fff; color:#000; border-bottom:2px solid #000; }
@@ -91,7 +103,7 @@
 </div>
 
 <script src="../lib/data-store.js?v=5"></script>
-<script src="../lib/job-status.js?v=2"></script>
+<script src="../lib/job-status.js?v=4"></script>
 <script src="../lib/api-backend.js?v=19"></script>
 <script src="../lib/auth.js?v=7"></script>
 <script src="../lib/login-ui.js?v=8"></script>
@@ -102,6 +114,11 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const num = (v) => { const n = parseFloat(v); return isNaN(n) ? null : n; };
   const fmt = (n, d) => (n == null ? '—' : n.toFixed(d == null ? 2 : d));
+
+  const TARGET_YIELD_PCT = 11.5;
+  const YIELD_RANGE_MIN = 7;
+  const YIELD_RANGE_MAX = 14;
+  const MAX_DRYING_DAYS = 60;
 
   let CACHE = {};
 
@@ -300,24 +317,126 @@
     const ds7410 = num(dryStockValues.weight7410);
     const dsVariance = (dsWeightOut != null && ds7410 != null) ? Math.round((dsWeightOut - ds7410) * 1000) / 1000 : null;
 
+    // Section 1 new metrics
+    const ooswPct = (ooswKg != null && wholeWeight) ? (ooswKg / wholeWeight * 100) : null;
+    const targetDriedWeight = wholeWeight ? (wholeWeight * TARGET_YIELD_PCT / 100) : null;
+    const dryingEfficiency = (driedWeight != null && driedWeight > 0 && targetDriedWeight) ? (driedWeight / targetDriedWeight * 100) : null;
+    const yieldVsTarget = actualYield != null ? (actualYield - TARGET_YIELD_PCT) : null;
+    const weightBeforeGrading = sumNum(gradingAll, 'driedWeightReceived');
+    const weightAfterGrading = sumNum(gradingAll, 'actualGradedWeight');
+    const gradingLossPct = (weightBeforeGrading != null && weightAfterGrading != null && weightBeforeGrading > 0)
+      ? ((1 - weightAfterGrading / weightBeforeGrading) * 100) : null;
+    let bGradeTotal = null;
+    gradeSets.forEach((gs) => { if (gs.bGrade != null) bGradeTotal = (bGradeTotal || 0) + gs.bGrade; });
+    const bGradePct = (bGradeTotal != null && driedWeight && driedWeight > 0) ? (bGradeTotal / driedWeight * 100) : null;
+
     return {
       jobNo, harvest, totalMass, totalAnimals,
       wholeWeight, cookedWeight, ooswKg, ooswSource, trolleys, driedWeight, driedSource, actualYield, dryingLoss,
+      ooswPct, targetDriedWeight, dryingEfficiency, yieldVsTarget,
+      weightBeforeGrading, weightAfterGrading, gradingLossPct, bGradeTotal, bGradePct,
       timeline, dryingDays, gradeSets,
+      intoDry, intoGrading, steams,
       header: (receiving[0] && receiving[0].values) || {},
       counts: { receiving: receiving.length, drying: entries.length, grading: gradingAll.length, cooking: cooking.length },
       dryStock: { values: dryStockValues, stageCount: dryStockForJob.length, weightOut: dsWeightOut, weight7410: ds7410, variance: dsVariance }
     };
   }
 
-  function render(rep, statusRow) {
-    const closed = statusRow && statusRow.status === 'closed';
-    const h = rep.header;
+  function buildChecks(rep, statusRow) {
+    const flags = [];
+    const f = (level, msg, source) => flags.push({ level, msg, source });
+
+    if (!rep.wholeWeight) f('error', 'Missing intake weight', 'REC 7.1.2');
+    if (rep.cookedWeight == null) f('error', 'Missing cooked weight', 'REC 7.4.0');
+    if (rep.ooswKg == null) f('error', 'Missing OOSW', 'REC 7.1.5');
+    if (rep.driedWeight == null || rep.driedWeight <= 0) f('error', 'Dried weight missing or zero', 'REC 7.4.3.1 / 7.4.3.2');
+
+    if (rep.actualYield != null && (rep.actualYield < YIELD_RANGE_MIN || rep.actualYield > YIELD_RANGE_MAX))
+      f('warn', `Yield out of range: ${fmt(rep.actualYield)} % (expected ${YIELD_RANGE_MIN}–${YIELD_RANGE_MAX} %)`, 'Grading log + receiving');
+    if (rep.actualYield != null && rep.driedWeight != null && rep.driedWeight > 0 && Math.abs(rep.actualYield - TARGET_YIELD_PCT) > 2)
+      f('warn', `Yield ${rep.actualYield > TARGET_YIELD_PCT ? 'above' : 'below'} target by ${fmt(Math.abs(rep.actualYield - TARGET_YIELD_PCT), 1)} pp`, 'Informational');
+
+    if (rep.driedWeight != null && rep.driedWeight > 0 && rep.cookedWeight != null && rep.driedWeight > rep.cookedWeight)
+      f('error', 'Dried weight greater than cooked weight — entry error', 'REC 7.4.3.1 / 7.4.0');
+    if (rep.cookedWeight != null && rep.wholeWeight && rep.cookedWeight > rep.wholeWeight)
+      f('error', 'Cooked weight greater than whole weight — entry error', 'REC 7.4.0 / 7.1.2');
+
+    if (rep.weightBeforeGrading != null && rep.driedWeight != null && Math.abs(rep.weightBeforeGrading - rep.driedWeight) > 0.5)
+      f('warn', `Grading weight mismatch: before grading ${fmt(rep.weightBeforeGrading)} kg vs dried weight ${fmt(rep.driedWeight)} kg (${fmt(Math.abs(rep.weightBeforeGrading - rep.driedWeight))} kg difference)`, 'Grading log');
+
+    if (rep.dryStock.variance != null && Math.abs(rep.dryStock.variance) > 0.001)
+      f('warn', `Dry stock variance: weight out differs from REC 7.4.10 by ${fmt(Math.abs(rep.dryStock.variance))} kg`, 'REC 7.4.6');
+
+    if (rep.counts.grading > 0 && (!rep.intoDry || !rep.intoGrading))
+      f('warn', 'Missing movement stamps' + (!rep.intoDry ? ' — no "into dry room" stamp' : '') + (!rep.intoGrading ? ' — no "into grading room" stamp' : ''), 'REC 7.4.1');
+
+    if (rep.counts.drying > 0 && rep.steams.length === 0)
+      f('warn', 'No steams logged', 'REC 7.4.1');
+
+    if (rep.dryingDays == null && rep.counts.drying > 0)
+      f('warn', 'Could not calculate drying days — movement stamps may be missing', 'REC 7.4.1');
+    else if (rep.dryingDays != null && (rep.dryingDays < 1 || rep.dryingDays > MAX_DRYING_DAYS))
+      f('warn', `Drying time unusual: ${rep.dryingDays} day${rep.dryingDays === 1 ? '' : 's'}` + (rep.dryingDays > MAX_DRYING_DAYS ? ` (max expected: ${MAX_DRYING_DAYS} days)` : ''), 'REC 7.4.1');
+
+    if (!/^(DPR|3DP)\d+$/i.test(String(rep.jobNo || '')))
+      f('warn', `Job code format unexpected: ${rep.jobNo}`, 'Job entry');
+
+    if (statusRow && window.JobStatus && !window.JobStatus.hasRequiredJobDetails(statusRow, rep.jobNo))
+      f('warn', 'Job details incomplete — GRN, PO, cost per kg, delivery note and comments not all saved', 'Job Status Updates, "Add Job Details"');
+
     const missing = [];
     if (!rep.counts.receiving) missing.push('Abalone Receiving (REC 7.1.2)');
     if (!rep.counts.drying) missing.push('Drying Process (REC 7.4.1)');
     if (!rep.counts.grading) missing.push('Grading Production Log (REC 7.4.3.1 / 7.4.3.2)');
     if (!rep.counts.cooking) missing.push('Dry Cooking (REC 7.4.0)');
+    if (missing.length) f('info', 'No data yet from: ' + missing.join(', ') + '. Submit those records against this job to fill those sections.', 'Records');
+
+    return flags;
+  }
+
+  function render(rep, statusRow) {
+    const closed = statusRow && statusRow.status === 'closed';
+    const h = rep.header;
+    const checks = buildChecks(rep, statusRow);
+    const errorCount = checks.filter((f) => f.level === 'error').length;
+    const issueCount = errorCount + checks.filter((f) => f.level === 'warn').length;
+
+    // Job details block
+    const reqFld = (val) => {
+      if (closed || (val != null && String(val).trim())) return `<span style="font-family:var(--mono);font-weight:600;">${esc(val)}</span>`;
+      if (!statusRow) return '<span class="muted">—</span>';
+      return '<span class="jd-amber">— Required before closing</span>';
+    };
+    const sr = statusRow || {};
+    const jobDetailsBlock = `
+      <h2 class="sec">Job details</h2>
+      <dl class="kv" style="margin-bottom:6px;">
+        <dt>GRN no.</dt><dd>${reqFld(sr.grnNo)}</dd>
+        <dt>PO no.</dt><dd>${reqFld(sr.poNo)}</dd>
+        <dt>Cost per kg</dt><dd>${reqFld(sr.costPerKg)}</dd>
+        <dt>Delivery note no.</dt><dd>${reqFld(sr.deliveryNoteNo)}</dd>
+        <dt>Comments</dt><dd style="white-space:pre-line;">${reqFld(sr.comments)}</dd>
+        ${closed ? `
+        <dt>Closed at</dt><dd><span style="font-family:var(--mono);">${esc(sr.closed_at ? fmtWhen(sr.closed_at, true) : '—')}</span></dd>
+        <dt>Closed by</dt><dd><span style="font-family:var(--mono);">${esc(sr.closed_by || '—')}</span></dd>
+        <dt>Closing note</dt><dd>${esc(sr.note || '—')}</dd>
+        ` : ''}
+      </dl>
+      ${!statusRow ? '<div class="warn no-print" style="font-size:12px;">No job status record — open from Job Status Updates to load job details.</div>' : ''}`;
+
+    // Checks panel
+    const checksPanel = `<div id="checks-panel" style="margin-top:14px;">
+      <h2 class="sec">Checks</h2>
+      ${checks.length ? `<div class="chk-list">${checks.map((f) => `
+        <div class="chk-row">
+          <span class="chk-dot ${esc(f.level)}"></span>
+          <span class="grow">${esc(f.msg)}</span>
+          <span class="chk-src">${esc(f.source)}</span>
+        </div>`).join('')}</div>`
+      : '<div class="muted" style="font-size:12px;padding:6px 0;">No issues found.</div>'}
+      <div class="warn no-print" style="margin-top:8px;font-size:12px;">Checks are computed from submitted records. Enter missing records against this job to clear the flags above.</div>
+    </div>`;
 
     $('reportPanel').innerHTML = `
       <div class="jobline">
@@ -328,26 +447,43 @@
         <span class="muted">Generated ${new Date().toLocaleString()}</span>
       </div>
 
+      <div class="chk-banner ${issueCount ? 'issues' : 'ok'} no-print" onclick="document.getElementById('checks-panel').scrollIntoView({behavior:'smooth'})">
+        ${issueCount ? `${issueCount} check${issueCount === 1 ? '' : 's'} need attention` : 'All checks passed'} — click to view
+      </div>
+
       <dl class="kv" style="margin-bottom:6px;">
         <dt>Drying process for</dt><dd>${esc(h.toBeProcessedFor || '—')}</dd>
         <dt>Received from</dt><dd>${esc(h.receivedFrom || '—')}</dd>
         <dt>Receiving date</dt><dd>${esc(h.receivingDate || '—')}</dd>
       </dl>
 
+      ${jobDetailsBlock}
+
       <h2 class="sec">Yield summary</h2>
       <table>
         <thead><tr><th>Measure</th><th class="num">Value</th></tr></thead>
         <tbody>
           <tr><td>Whole weight (in)</td><td class="num">${fmt(rep.wholeWeight)} kg</td></tr>
-          <tr><td>Cooked weight (REC 7.4.0)</td><td class="num">${rep.cookedWeight == null ? '— <span class="muted">No cooking weight found — enter REC 7.4.0</span>' : fmt(rep.cookedWeight) + ' kg'}</td></tr>
-          <tr><td>OOSW weight (REC 7.1.5${rep.ooswSource === '7.4.0' ? ' — fallback from REC 7.4.0' : ''})</td><td class="num">${rep.ooswKg == null ? '— <span class="muted">No OOSW record found (REC 7.1.5 or REC 7.4.0)</span>' : fmt(rep.ooswKg) + ' kg'}</td></tr>
+          <tr><td>Cooked weight (REC 7.4.0)</td><td class="num">${rep.cookedWeight == null ? '—' : fmt(rep.cookedWeight) + ' kg'}</td></tr>
+          <tr><td>OOSW weight (REC 7.1.5${rep.ooswSource === '7.4.0' ? ' — fallback from REC 7.4.0' : ''})</td><td class="num">${rep.ooswKg == null ? '—' : fmt(rep.ooswKg) + ' kg'}</td></tr>
+          <tr><td>OOSW % of whole weight</td><td class="num">${fmt(rep.ooswPct)} %</td></tr>
           <tr><td>No. of trolleys</td><td class="num">${rep.trolleys == null ? '—' : rep.trolleys}</td></tr>
           <tr><td>Actual dried weight${esc(rep.driedSource)}</td><td class="num">${fmt(rep.driedWeight)} kg</td></tr>
           <tr><td>Drying loss (cooked to dried)</td><td class="num">${fmt(rep.dryingLoss)} %</td></tr>
           <tr class="total"><td>Actual yield</td><td class="num statbig">${fmt(rep.actualYield)} %</td></tr>
+          <tr><td>Target yield</td><td class="num">${TARGET_YIELD_PCT.toFixed(1)} %</td></tr>
+          <tr><td>Target dried weight (whole × ${TARGET_YIELD_PCT} %)</td><td class="num">${fmt(rep.targetDriedWeight)} kg</td></tr>
+          <tr><td>Drying efficiency (dried ÷ target dried)</td><td class="num">${fmt(rep.dryingEfficiency)} %</td></tr>
+          <tr><td>Yield vs target</td><td class="num" style="${rep.yieldVsTarget != null && Math.abs(rep.yieldVsTarget) > 2 ? 'color:#8a5a10;font-weight:700;' : ''}">${rep.yieldVsTarget == null ? '—' : (rep.yieldVsTarget >= 0 ? '+' : '') + fmt(rep.yieldVsTarget, 1) + ' pp'}</td></tr>
+          <tr><td>Weight before grading (REC 7.4.3)</td><td class="num">${fmt(rep.weightBeforeGrading)} kg</td></tr>
+          <tr><td>Weight after grading (REC 7.4.3)</td><td class="num">${fmt(rep.weightAfterGrading)} kg</td></tr>
+          <tr><td>Grading loss</td><td class="num">${fmt(rep.gradingLossPct)} %</td></tr>
+          <tr><td>B-grade (combined, % of dried weight)</td><td class="num">${fmt(rep.bGradePct)} %</td></tr>
         </tbody>
       </table>
-      <div class="muted" style="margin-top:4px;">Yield = dried weight — whole weight — 100. Dried weight and grading come from REC 7.4.3.1 / 7.4.3.2; an old REC 7.4.1 dry weight is used only when there is no grading record and is marked (old).</div>
+      <div class="muted" style="margin-top:4px;">Yield = dried weight ÷ whole weight × 100. Dried weight and grading come from REC 7.4.3.1 / 7.4.3.2; an old REC 7.4.1 dry weight is used only when there is no grading record and is marked (old).</div>
+
+      ${checksPanel}
 
       <h2 class="sec">Dry Stock Control (REC 7.4.6)</h2>
       ${rep.dryStock.stageCount === 0 ? `<div class="warn no-print">No REC 7.4.6 Dry Stock Control submitted for this job.</div>` : `
@@ -419,7 +555,6 @@
         </tbody>
       </table>`).join('') : '<table><tbody><tr><td class="muted">No grading weights recorded for this job.</td></tr></tbody></table>'}
 
-      ${missing.length ? `<div class="warn no-print"><strong>No data yet from:</strong> ${esc(missing.join(', '))}. Those sections stay blank until those records are submitted against this job.</div>` : ''}
     `;
   }
 
@@ -428,6 +563,7 @@
 
   function downloadCsv() {
     if (!currentJob()) { alert('No job specified.'); return; }
+    const statusRow = JOB_STATUSES.find((s) => String(s.job_no) === String(currentJob()));
     const rep = buildReport(currentJob());
     const q = (s) => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
     const lines = [];
@@ -438,14 +574,37 @@
     lines.push([q('Received from'), q(rep.header.receivedFrom)].join(','));
     lines.push([q('Receiving date'), q(rep.header.receivingDate)].join(','));
     lines.push('');
+    const sr = statusRow || {};
+    lines.push(q('JOB DETAILS'));
+    lines.push([q('GRN no.'), q(sr.grnNo || '')].join(','));
+    lines.push([q('PO no.'), q(sr.poNo || '')].join(','));
+    lines.push([q('Cost per kg'), q(sr.costPerKg || '')].join(','));
+    lines.push([q('Delivery note no.'), q(sr.deliveryNoteNo || '')].join(','));
+    lines.push([q('Comments'), q(sr.comments || '')].join(','));
+    if (statusRow && statusRow.status === 'closed') {
+      lines.push([q('Closed at'), q(sr.closed_at ? fmtWhen(sr.closed_at, true) : '')].join(','));
+      lines.push([q('Closed by'), q(sr.closed_by || '')].join(','));
+      lines.push([q('Closing note'), q(sr.note || '')].join(','));
+    }
+    lines.push('');
     lines.push(q('YIELD SUMMARY'));
     lines.push(['Measure', 'Value'].map(q).join(','));
     lines.push([q('Whole weight (kg)'), q(fmt(rep.wholeWeight))].join(','));
     lines.push([q('Cooked weight (kg)'), q(fmt(rep.cookedWeight))].join(','));
+    lines.push([q('OOSW weight (kg)'), q(fmt(rep.ooswKg))].join(','));
+    lines.push([q('OOSW % of whole weight'), q(fmt(rep.ooswPct))].join(','));
     lines.push([q('No. of trolleys'), q(rep.trolleys)].join(','));
     lines.push([q('Actual dried weight (kg)' + rep.driedSource), q(fmt(rep.driedWeight))].join(','));
     lines.push([q('Drying loss (%)'), q(fmt(rep.dryingLoss))].join(','));
     lines.push([q('Actual yield (%)'), q(fmt(rep.actualYield))].join(','));
+    lines.push([q('Target yield (%)'), q(TARGET_YIELD_PCT.toFixed(1))].join(','));
+    lines.push([q('Target dried weight (kg)'), q(fmt(rep.targetDriedWeight))].join(','));
+    lines.push([q('Drying efficiency (%)'), q(fmt(rep.dryingEfficiency))].join(','));
+    lines.push([q('Yield vs target (pp)'), q(rep.yieldVsTarget == null ? '' : (rep.yieldVsTarget >= 0 ? '+' : '') + fmt(rep.yieldVsTarget, 1))].join(','));
+    lines.push([q('Weight before grading (kg)'), q(fmt(rep.weightBeforeGrading))].join(','));
+    lines.push([q('Weight after grading (kg)'), q(fmt(rep.weightAfterGrading))].join(','));
+    lines.push([q('Grading loss (%)'), q(fmt(rep.gradingLossPct))].join(','));
+    lines.push([q('B-grade % of dried weight'), q(fmt(rep.bGradePct))].join(','));
     lines.push('');
     lines.push(q('HARVEST BREAKDOWN'));
     lines.push(['Receiving date', 'Size range', 'Whole mass (kg)', 'Animals', 'Weight per animal (g)'].map(q).join(','));
@@ -468,6 +627,14 @@
       if (gs.total != null) lines.push([q('TOTAL (actual graded weight)'), q(fmt(gs.total, 2))].join(','));
       lines.push('');
     });
+
+    const checks = buildChecks(rep, statusRow);
+    if (checks.length) {
+      lines.push('');
+      lines.push(q('CHECKS'));
+      lines.push(['Level', 'Message', 'Source'].map(q).join(','));
+      checks.forEach((f) => lines.push([q(f.level.toUpperCase()), q(f.msg), q(f.source)].join(',')));
+    }
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);

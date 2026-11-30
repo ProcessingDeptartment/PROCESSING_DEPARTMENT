@@ -160,17 +160,17 @@
 
       <div class="modal-section">
         <h3>Report notes</h3>
-        <div class="field-row"><label>Canning efficiency <span class="muted">(optional — no formula defined yet)</span></label><input type="text" id="fldCanningEfficiency"></div>
+        <div class="field-row" id="rowCanningEfficiency"><label>Canning efficiency <span class="muted">(optional — no formula defined yet)</span></label><input type="text" id="fldCanningEfficiency"></div>
         <div class="field-row"><label>Comments<span class="req-mark">*</span></label><textarea id="fldComments"></textarea></div>
       </div>
 
-      <div class="modal-section">
+      <div class="modal-section" id="sectionNrcsAg">
         <h3>NRCS AG codes<span class="req-mark">*</span> <span class="muted" style="text-transform:none; letter-spacing:0; font-weight:400;">— a job may have more than one; at least one required</span></h3>
         <div id="nrcsRows"></div>
         <button class="btn btn-flat btn-sm" id="addNrcsRow" type="button" style="margin-top:6px;">+ Add</button>
       </div>
 
-      <div class="modal-section">
+      <div class="modal-section" id="sectionAdditionalNrcs">
         <h3>Additional NRCS cans <span class="muted" style="text-transform:none; letter-spacing:0; font-weight:400;">(optional)</span></h3>
         <div class="field-row"><label>Quantity</label><input type="number" id="fldAdditionalNrcsCans"></div>
       </div>
@@ -185,7 +185,7 @@
 </div>
 
 <script src="../lib/data-store.js?v=5"></script>
-<script src="../lib/job-status.js?v=3"></script>
+<script src="../lib/job-status.js?v=4"></script>
 <script src="../lib/api-backend.js?v=19"></script>
 <script src="../lib/auth.js?v=7"></script>
 <script src="../lib/login-ui.js?v=8"></script>
@@ -195,14 +195,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  function isCanningJob(jobNo) {
-    const j = String(jobNo || '').toUpperCase();
-    return j.startsWith('3CP') || j.startsWith('CPR');
-  }
-  function isDryingJob(jobNo) {
-    const j = String(jobNo || '').toUpperCase();
-    return j.startsWith('3DP') || j.startsWith('DPR');
-  }
+  const isCanningJob = (jobNo) => window.JobStatus.isCanningJob(jobNo);
+  const isDryingJob = (jobNo) => window.JobStatus.isDryingJob(jobNo);
 
   let rows = [];
 
@@ -328,40 +322,15 @@
     });
   }
 
-  // Legacy shape (pre-migration): nrcsEntries: [{ agCode, additionalCans }, ...] treated AG code
-  // and Additional NRCS cans as one paired record. They are independent data points — a job can
-  // have multiple AG codes, and Additional NRCS cans is one job-level quantity, not per-code.
-  // This derives the new shape from old data without dropping anything already saved.
-  function migrateNrcsShape(row) {
-    if (Array.isArray(row.nrcsAgCodes) || row.additionalNrcsCans != null) {
-      return { agCodes: Array.isArray(row.nrcsAgCodes) ? row.nrcsAgCodes : [], additionalNrcsCans: row.additionalNrcsCans || '' };
-    }
-    const entries = Array.isArray(row.nrcsEntries) ? row.nrcsEntries : [];
-    const agCodes = entries.map((e) => e.agCode).filter(Boolean);
-    const total = entries.reduce((a, e) => {
-      const n = parseFloat(e.additionalCans);
-      return isNaN(n) ? a : (a || 0) + n;
-    }, null);
-    return { agCodes, additionalNrcsCans: total == null ? '' : String(total) };
-  }
-
-  // Required before a job can be closed. Canning efficiency is deliberately excluded — it has
-  // no defined formula yet, so requiring it would block every job from ever closing.
-  function hasRequiredJobDetails(row) {
-    const r = row || {};
-    const agCodes = migrateNrcsShape(r).agCodes;
-    return !!(String(r.grnNo || '').trim()
-      && String(r.poNo || '').trim()
-      && String(r.costPerKg || '').trim()
-      && String(r.deliveryNoteNo || '').trim()
-      && String(r.comments || '').trim()
-      && agCodes.some((c) => String(c || '').trim()));
-  }
+  const migrateNrcsShape = (row) => window.JobStatus.migrateNrcsShape(row);
+  const hasRequiredJobDetails = (row) => window.JobStatus.hasRequiredJobDetails(row, row && row.job_no);
 
   function openDetails(jobNo) {
     editingJobNo = jobNo;
     const row = rows.find((r) => String(r.job_no) === String(jobNo)) || {};
     const readOnly = row.status === 'closed';
+    const drying = isDryingJob(jobNo);
+
     $('fldGrnNo').value = row.grnNo || '';
     $('fldPoNo').value = row.poNo || '';
     $('fldCostPerKg').value = row.costPerKg || '';
@@ -374,11 +343,18 @@
     $('nrcsRows').innerHTML = agCodes.map((code) => nrcsRowHtml(code)).join('');
     wireNrcsRemove();
 
+    // Hide canning-only fields for drying jobs
+    $('rowCanningEfficiency').style.display = drying ? 'none' : '';
+    $('sectionNrcsAg').style.display = drying ? 'none' : '';
+    $('sectionAdditionalNrcs').style.display = drying ? 'none' : '';
+
     $('detailsJobNo').textContent = jobNo;
     $('detailsTitlePrefix').textContent = readOnly ? 'Job Details' : 'Add Job Details';
     $('detailsSub').textContent = readOnly
       ? 'This job is closed — details are read-only.'
-      : 'Complete the required fields before you can close this job.';
+      : drying
+        ? 'Required before closing: GRN no., PO no., cost per kg, delivery note no., comments.'
+        : 'Required before closing: GRN no., PO no., cost per kg, delivery note no., comments, at least one NRCS AG code.';
 
     const fields = ['fldGrnNo', 'fldPoNo', 'fldCostPerKg', 'fldDeliveryNoteNo', 'fldCanningEfficiency', 'fldComments', 'fldAdditionalNrcsCans'];
     fields.forEach((id) => { $(id).disabled = readOnly; });
@@ -396,20 +372,25 @@
 
   async function saveDetailsClick() {
     if (!editingJobNo) return;
-    const nrcsAgCodes = Array.from($('nrcsRows').querySelectorAll('.nrcs-ag'))
-      .map((input) => input.value.trim())
-      .filter(Boolean);
+    const drying = isDryingJob(editingJobNo);
 
     const patch = {
       grnNo: $('fldGrnNo').value.trim(),
       poNo: $('fldPoNo').value.trim(),
       costPerKg: $('fldCostPerKg').value.trim(),
       deliveryNoteNo: $('fldDeliveryNoteNo').value.trim(),
-      canningEfficiency: $('fldCanningEfficiency').value.trim(),
-      comments: $('fldComments').value.trim(),
-      nrcsAgCodes,
-      additionalNrcsCans: $('fldAdditionalNrcsCans').value.trim()
+      comments: $('fldComments').value.trim()
     };
+
+    if (!drying) {
+      const nrcsAgCodes = Array.from($('nrcsRows').querySelectorAll('.nrcs-ag'))
+        .map((input) => input.value.trim())
+        .filter(Boolean);
+      patch.canningEfficiency = $('fldCanningEfficiency').value.trim();
+      patch.nrcsAgCodes = nrcsAgCodes;
+      patch.additionalNrcsCans = $('fldAdditionalNrcsCans').value.trim();
+    }
+
     const res = await window.JobStatus.saveDetails(editingJobNo, patch);
     if (!res) { alert('Could not save — please retry.'); return; }
     closeDetails();

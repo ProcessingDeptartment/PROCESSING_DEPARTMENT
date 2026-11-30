@@ -9,6 +9,50 @@
     return window.FacilityApi ? window.FacilityApi.fetch(path) : fetch(apiBase() + path);
   }
 
+  function isDryingJob(jobNo) {
+    const j = String(jobNo || '').toUpperCase();
+    return j.startsWith('3DP') || j.startsWith('DPR');
+  }
+
+  function isCanningJob(jobNo) {
+    const j = String(jobNo || '').toUpperCase();
+    return j.startsWith('3CP') || j.startsWith('CPR');
+  }
+
+  // Legacy shape (pre-migration): nrcsEntries: [{ agCode, additionalCans }, ...] treated AG code
+  // and Additional NRCS cans as one paired record. They are independent data points now.
+  function migrateNrcsShape(row) {
+    const r = row || {};
+    if (Array.isArray(r.nrcsAgCodes) || r.additionalNrcsCans != null) {
+      return { agCodes: Array.isArray(r.nrcsAgCodes) ? r.nrcsAgCodes : [], additionalNrcsCans: r.additionalNrcsCans || '' };
+    }
+    const entries = Array.isArray(r.nrcsEntries) ? r.nrcsEntries : [];
+    const agCodes = entries.map((e) => e.agCode).filter(Boolean);
+    const total = entries.reduce((a, e) => {
+      const n = parseFloat(e.additionalCans);
+      return isNaN(n) ? a : (a || 0) + n;
+    }, null);
+    return { agCodes, additionalNrcsCans: total == null ? '' : String(total) };
+  }
+
+  // Required before a job can be closed.
+  // Drying jobs: GRN, PO, costPerKg, deliveryNoteNo, comments.
+  // Canning jobs: same five plus at least one NRCS AG code.
+  function hasRequiredJobDetails(row, jobNo) {
+    const r = row || {};
+    const jn = String(jobNo != null ? jobNo : (r.job_no || ''));
+    const base = !!(String(r.grnNo || '').trim()
+      && String(r.poNo || '').trim()
+      && String(r.costPerKg || '').trim()
+      && String(r.deliveryNoteNo || '').trim()
+      && String(r.comments || '').trim());
+    if (isCanningJob(jn)) {
+      const agCodes = migrateNrcsShape(r).agCodes;
+      return base && agCodes.some((c) => String(c || '').trim());
+    }
+    return base;
+  }
+
   async function statusMap() {
     const map = new Map();
     try {
@@ -92,5 +136,5 @@
     return ok ? row : null;
   }
 
-  window.JobStatus = { list, get, close, reopen, openJobNumbers, allJobNumbers, saveDetails };
+  window.JobStatus = { list, get, close, reopen, openJobNumbers, allJobNumbers, saveDetails, isDryingJob, isCanningJob, hasRequiredJobDetails, migrateNrcsShape };
 })();
