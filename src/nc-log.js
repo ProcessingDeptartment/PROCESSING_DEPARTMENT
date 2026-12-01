@@ -65,8 +65,8 @@ async function sendNCAlert(nc) {
     ['Description',  nc.description],
     ['Job number',   nc.jobNumber || '—'],
     ['Date raised',  fmtDate(nc.raisedAt)],
-    ['CAR required', nc.carRequired ? 'YES — a CAR must be raised' : 'No'],
     ['Raised by',    nc.raisedBy],
+    ['CAR required', nc.carRequired ? 'YES — a CAR must be raised' : 'No'],
   ];
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const text = rows.map(([k, v]) => `${(k + ':').padEnd(14)} ${v}`).join('\n')
