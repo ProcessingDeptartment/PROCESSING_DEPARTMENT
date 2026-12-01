@@ -487,6 +487,14 @@
       });
       return parts.every(Boolean) ? parts.join(col.deriveJoin.sep == null ? '-' : col.deriveJoin.sep) : '';
     }
+    // deriveBoxSeq: { base: 'startBinNo', countFrom: 'fullBoxWeight' }
+    // binNo = base + 1 + number of filled boxes in the numlist field
+    if (col.deriveBoxSeq) {
+      const base = Number(row[col.deriveBoxSeq.base] || 0);
+      const v = row[col.deriveBoxSeq.countFrom];
+      const filled = String(v == null ? '' : v).split(/[+,;\s]+/).filter(p => /^-?\d+(\.\d+)?$/.test(p)).length;
+      return String(base + 1 + filled);
+    }
     // deriveSum: { add: [...], subtract: [...], require: [...], dp } -- numlist-aware; a missing
     // non-required input counts as 0, a missing required one leaves the result blank.
     if (col.deriveSum) {
@@ -2821,7 +2829,7 @@
 
 
       function renderRosterDerived() {
-        const specials = (roster.columns || []).filter(c => c.type === 'batchseq' || c.type === 'derived' || c.deriveJoin || c.deriveDuration);
+        const specials = (roster.columns || []).filter(c => c.type === 'batchseq' || c.type === 'derived' || c.deriveJoin || c.deriveDuration || c.deriveBoxSeq);
         if (!specials.length) return;
         const dateEl = el('fr_f_' + (roster.batchSeqDateField || 'date'));
         const batchSeqDate = dateEl ? dateEl.value : '';
@@ -2849,6 +2857,7 @@
                 inp.value = computeRowDerived(c, cur);
               }
             }
+            cur[c.key] = inp.value;
           });
         });
       }
@@ -4730,7 +4739,7 @@
           rosterRowsByIndex[i].forEach((r, idx) => {
             rosterCols.forEach((c) => {
               if (c.type === 'batchseq') r[c.key] = formatBatchSeq(batchSeqDate, idx);
-              else if ((c.type === 'derived' || c.deriveJoin || c.deriveDuration) && !c.deriveGroupSum) {
+              else if ((c.type === 'derived' || c.deriveJoin || c.deriveDuration || c.deriveBoxSeq) && !c.deriveGroupSum) {
                 if (c.deriveEditable) { if (!String(r[c.key] || '').trim()) r[c.key] = computeRowDerived(c, r); }
                 else r[c.key] = computeRowDerived(c, r);
               }
