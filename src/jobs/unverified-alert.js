@@ -11,12 +11,12 @@ const { sendEmail } = require('../email');
 
 // Same sub_* tables as /api/verification/count-overdue.
 const UNION_TABLES = [
-  'sub_dry_export_pack_front_page',
-  'sub_abalone_receiving',
-  'sub_bleeding_and_salting',
-  'sub_cans_produced',
-  'sub_dry_cooking',
-  'sub_drying_process',
+  { table: 'sub_dry_export_pack_front_page', type: 'dry-export-pack-front-page' },
+  { table: 'sub_abalone_receiving',          type: 'abalone-receiving' },
+  { table: 'sub_bleeding_and_salting',       type: 'bleeding-and-salting' },
+  { table: 'sub_cans_produced',              type: 'cans-produced' },
+  { table: 'sub_dry_cooking',               type: 'dry-cooking' },
+  { table: 'sub_drying_process',            type: 'drying-process' },
 ];
 
 const SITE_URL = (process.env.SITE_URL || 'https://processing-department.onrender.com').replace(/\/$/, '');
@@ -38,7 +38,7 @@ async function runUnverifiedAlert(prisma) {
 
   // Build the UNION of all sub_* tables (same logic as count-overdue).
   const unionSql = UNION_TABLES.map(
-    (t) => `SELECT record_type, submission_group_id, submission_date FROM ${t} WHERE submission_group_id IS NOT NULL`,
+    ({ table, type }) => `SELECT '${type}' AS record_type, submission_group_id, submission_date FROM ${table} WHERE submission_group_id IS NOT NULL`,
   ).join('\nUNION ALL\n');
 
   try {

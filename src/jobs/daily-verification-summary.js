@@ -5,12 +5,12 @@
 const https = require('https');
 
 const UNION_TABLES = [
-  'sub_dry_export_pack_front_page',
-  'sub_abalone_receiving',
-  'sub_bleeding_and_salting',
-  'sub_cans_produced',
-  'sub_dry_cooking',
-  'sub_drying_process',
+  { table: 'sub_dry_export_pack_front_page', type: 'dry-export-pack-front-page' },
+  { table: 'sub_abalone_receiving',          type: 'abalone-receiving' },
+  { table: 'sub_bleeding_and_salting',       type: 'bleeding-and-salting' },
+  { table: 'sub_cans_produced',              type: 'cans-produced' },
+  { table: 'sub_dry_cooking',               type: 'dry-cooking' },
+  { table: 'sub_drying_process',            type: 'drying-process' },
 ];
 
 function toReadable(recordType) {
@@ -60,7 +60,7 @@ async function runDailyVerificationSummary(prisma) {
   }
 
   const unionSql = UNION_TABLES.map(
-    (t) => `SELECT record_type, submission_group_id, submission_date FROM ${t} WHERE submission_group_id IS NOT NULL`,
+    ({ table, type }) => `SELECT '${type}' AS record_type, submission_group_id, submission_date FROM ${table} WHERE submission_group_id IS NOT NULL`,
   ).join('\nUNION ALL\n');
 
   // All unverified groups (no age filter — full picture)
