@@ -7,7 +7,7 @@
 // Email alert: every NC, from any record, is mailed to NC_EMAIL_RECIPIENTS.
 // Needs SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / NC_EMAIL_FROM on the API service; when
 // SMTP_HOST is unset the alert is skipped with a log line and the NC still saves.
-const nodemailer = require('nodemailer');
+const https = require('https');
 
 // Role keys must match X-Role header values sent by public/lib/auth.js.
 const NC_VIEWER_ROLES = ['QA_MANAGER', 'PRODUCTION_MANAGER', 'QUALITY_SUPERVISOR', 'SHIFT_MANAGER', 'PRODUCTION_SUPERVISOR', 'ADMIN', 'ADMINISTRATOR'];
@@ -34,24 +34,32 @@ function fmtDate(d) {
   return `${p(z.getDate())}/${p(z.getMonth() + 1)}/${z.getFullYear()} ${p(z.getHours())}:${p(z.getMinutes())}`;
 }
 
-let transport = null;
-function mailer() {
-  if (!process.env.SMTP_HOST) return null;
-  if (!transport) {
-    const port = Number(process.env.SMTP_PORT || 587);
-    transport = nodemailer.createTransport({
-      host: process.env.SMTP_HOST, port, secure: port === 465,
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
-      family: 4,
+function sendResendEmail({ from, to, subject, text, html }) {
+  const apiKey = process.env.SMTP_PASS || process.env.RESEND_API_KEY;
+  if (!apiKey) return Promise.reject(new Error('No Resend API key (SMTP_PASS or RESEND_API_KEY not set)'));
+  const recipients = Array.isArray(to) ? to : [to];
+  const body = JSON.stringify({ from, to: recipients, subject, text, html });
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: 'api.resend.com', path: '/emails', method: 'POST',
+      headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+    }, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve(JSON.parse(data));
+        else reject(new Error(`Resend API ${res.statusCode}: ${data}`));
+      });
     });
-  }
-  return transport;
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
 }
 
 async function sendNCAlert(nc) {
   const to = (process.env.NC_EMAIL_RECIPIENTS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const t = mailer();
-  if (!t || !to.length) { console.warn(`NC alert for ${nc.ncRef} skipped: SMTP_HOST or NC_EMAIL_RECIPIENTS not set`); return; }
+  if (!to.length) { console.warn(`NC alert for ${nc.ncRef} skipped: NC_EMAIL_RECIPIENTS not set`); return; }
   const link = `${SITE_URL}/pages/nc-log.html`;
   const rows = [
     ['NC Reference', nc.ncRef], ['Record', nc.recordRef || '—'], ['Job number', nc.jobNumber || '—'], ['Date/Time', fmtDate(nc.raisedAt)],
@@ -68,18 +76,18 @@ async function sendNCAlert(nc) {
     + `</table><p><b>Description:</b><br>${esc(nc.description)}</p>`
     + `<p><b>Corrective action logged:</b><br>${esc(ca)}</p>`
     + `<p><a href="${link}">View the NC log</a></p><hr><p style="color:#666">Abagold Processing Facility — Automated Alert</p>`;
-  await t.sendMail({
-    from: process.env.NC_EMAIL_FROM || process.env.SMTP_USER, to,
-    subject: `⚠ NC Raised${nc.carRequired ? ' (CAR REQUIRED)' : ''} — ${nc.recordRef || 'record'} [Job: ${nc.jobNumber || '—'}] — ${nc.ncRef}`,
+  const info = await sendResendEmail({
+    from: process.env.NC_EMAIL_FROM || 'onboarding@resend.dev', to,
+    subject: `NC Raised${nc.carRequired ? ' (CAR REQUIRED)' : ''} - ${nc.recordRef || 'record'} [Job: ${nc.jobNumber || '-'}] - ${nc.ncRef}`,
     text, html,
   });
+  console.log(`[nc-alert] Sent ${nc.ncRef} → ${to.join(', ')} id=${info.id}`);
 }
 
 // Source record of an open NC was amended: tell the NC recipients to review it.
 async function sendNCRecordUpdateAlert(nc, updatedBy, updatedAt) {
   const to = (process.env.NC_EMAIL_RECIPIENTS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const t = mailer();
-  if (!t || !to.length) { console.warn(`NC record-update alert for ${nc.ncRef} skipped: SMTP_HOST or NC_EMAIL_RECIPIENTS not set`); return; }
+  if (!to.length) { console.warn(`NC record-update alert for ${nc.ncRef} skipped: NC_EMAIL_RECIPIENTS not set`); return; }
   const link = `${SITE_URL}/pages/nc-log.html?nc=${encodeURIComponent(nc.ncRef)}`;
   const rows = [['NC Reference', nc.ncRef], ['Record', nc.recordRef || '—'], ['Job number', nc.jobNumber || '—'],
     ['Updated by', updatedBy], ['Updated at', fmtDate(updatedAt)]];
@@ -91,17 +99,17 @@ async function sendNCRecordUpdateAlert(nc, updatedBy, updatedAt) {
     + rows.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join('')
     + `</table><p>The record correction may resolve this NC. Please review and close the NC if the issue is resolved.</p>`
     + `<p><a href="${link}">View NC</a></p><hr><p style="color:#666">Abagold Processing Facility — Automated Alert</p>`;
-  await t.sendMail({
-    from: process.env.NC_EMAIL_FROM || process.env.SMTP_USER, to,
-    subject: `🔄 Record Updated — Review NC ${nc.ncRef} [${nc.recordRef || 'record'} / Job: ${nc.jobNumber || '—'}]`,
+  const info = await sendResendEmail({
+    from: process.env.NC_EMAIL_FROM || 'onboarding@resend.dev', to,
+    subject: `Record Updated - Review NC ${nc.ncRef} [${nc.recordRef || 'record'} / Job: ${nc.jobNumber || '-'}]`,
     text, html,
   });
+  console.log(`[nc-alert] Record-update sent ${nc.ncRef} → ${to.join(', ')} id=${info.id}`);
 }
 
 async function sendNCReadyToCloseAlert(nc, resolvedBy, resolvedAt) {
   const to = (process.env.NC_EMAIL_RECIPIENTS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const t = mailer();
-  if (!t || !to.length) { console.warn(`NC ready-to-close alert for ${nc.ncRef} skipped: SMTP_HOST or NC_EMAIL_RECIPIENTS not set`); return; }
+  if (!to.length) { console.warn(`NC ready-to-close alert for ${nc.ncRef} skipped: NC_EMAIL_RECIPIENTS not set`); return; }
   const link = `${SITE_URL}/pages/nc-log.html?status=ready_to_close`;
   const rows = [
     ['NC Reference', nc.ncRef], ['Record', nc.recordRef || '—'], ['Job number', nc.jobNumber || '—'],
@@ -117,11 +125,12 @@ async function sendNCReadyToCloseAlert(nc, resolvedBy, resolvedAt) {
     + '</table><p>A new check shows the issue is resolved.</p>'
     + '<p>Review the NC log, confirm the corrective action taken, and close this NC.<br>You only need to add a brief comment about what was actually done.</p>'
     + `<p><a href="${link}">View NC log (ready to close)</a></p><hr><p style="color:#666">Abagold Processing Facility — Automated Alert</p>`;
-  await t.sendMail({
-    from: process.env.NC_EMAIL_FROM || process.env.SMTP_USER, to,
-    subject: `✓ NC Ready to close — ${nc.ncRef} [${nc.jobNumber || '—'}]`,
+  const info = await sendResendEmail({
+    from: process.env.NC_EMAIL_FROM || 'onboarding@resend.dev', to,
+    subject: `NC Ready to close - ${nc.ncRef} [${nc.jobNumber || '-'}]`,
     text, html,
   });
+  console.log(`[nc-alert] Ready-to-close sent ${nc.ncRef} → ${to.join(', ')} id=${info.id}`);
 }
 
 async function logAccess(prisma, username, ncId, action, req) {
