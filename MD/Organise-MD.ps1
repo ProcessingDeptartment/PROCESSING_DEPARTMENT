@@ -100,7 +100,7 @@ $destMon  = Join-Path $mdRoot "Instructions\records\monitoring"
 Move-Safe (Join-Path $mdRoot "rec-7.2.11-canning-inspection-instructions.md") $destCan
 Move-Safe (Join-Path $mdRoot "Instructions\rec-7.2.7-trolley-retort-dropdown-management-instructions.md") $destCan 2>$null
 
-Move-Safe (Join-Path $mdRoot "rec-7.8.9.1-lha-water-monitoring-instructions.md") $destMon
+Move-Safe (Join-Path $mdRoot "lha-water-monitoring-instructions.md") $destMon
 Move-Safe (Join-Path $mdRoot "rec-7.9.3.1-daily-submissions-group-verification-instructions.md") $destMon
 Move-Safe (Join-Path $mdRoot "rec-7.9.3.1-daily-submissions-group-verification-log-pulling-instructions.md") $destMon
 Move-Safe (Join-Path $mdRoot "Instructions\rec-7.9.3.1-dry-room-log-field-removal-instructions.md") $destMon

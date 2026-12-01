@@ -66,21 +66,9 @@ for (const r of allRevisions) {
 
 // Document revision in force on a day: the highest revision logged by the end of that day (SAST), else the
 // template's docRevisionStart. The same rule archive-record-def-history.mjs files templates under.
-const revLog = new Map();
-for (const r of await prisma.keyValue.findMany({ where: { key: { startsWith: 'document_revision:' } }, select: { key: true, value: true } })) {
-  let list; try { list = JSON.parse(r.value); } catch { continue; }
-  if (!Array.isArray(list)) continue;
-  revLog.set(r.key.slice('document_revision:'.length), list.map((e) => {
-    const t = Number(e.changedAt);
-    return { rev: Number(e.revisionNumber), at: Number.isFinite(t) ? (t < 1e12 ? t * 1000 : t) : Date.parse(e.changedAt) };
-  }).filter((e) => Number.isFinite(e.rev) && Number.isFinite(e.at)));
-}
-const revisionOn = (recordKey, day, cfg) => {
-  const end = Date.parse(day + 'T23:59:59.999+02:00');
-  const hits = (revLog.get(recordKey) || []).filter((e) => e.at <= end).sort((a, b) => a.rev - b.rev || a.at - b.at);
-  if (hits.length) return { revision: hits.at(-1).rev, revisionDate: new Date(hits.at(-1).at).toISOString().slice(0, 10) };
-  return { revision: Number.isInteger((cfg || {}).docRevisionStart) ? cfg.docRevisionStart : 1, revisionDate: null };
-};
+const { loadRevisionLogs, revisionAt } = require('./revision-log.js');
+const revLog = loadRevisionLogs(await prisma.keyValue.findMany({ where: { key: { startsWith: 'document_revision:' } }, select: { key: true, value: true } }));
+const revisionOn = (recordKey, day, cfg) => revisionAt(revLog, recordKey, Date.parse(day + 'T23:59:59.999+02:00'), (cfg || {}).docRevisionStart);
 
 // submission id -> the verification that covers it (entries verified before `verification` was stamped on them).
 const events = await prisma.verificationEvent.findMany({
@@ -192,12 +180,17 @@ let stampedDeleted = 0;
 if (!dryRun) {
   const idx = readIndex(root);
   for (const e of idx) {
-    if (e.type !== 'completed-record' || e.revision != null || (onlyRecord && e.key !== onlyRecord)) continue;
+    if (e.type !== 'completed-record' || (onlyRecord && e.key !== onlyRecord)) continue;
+    // Also re-checked when a revision is already stamped: a later correction in the log can change it.
+    let data = null;
     const file = path.join(root, e.jsonPath);
-    let data; try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
-    const day = (data.entries || []).map((x) => dayOf(x.submissionDate) || dayOf(x.submittedAt) || dayOf(x.createdAt)).filter(Boolean).sort()[0] || data.date;
+    const readData = () => { if (!data) { try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { data = {}; } } return data; };
+    const day = e.revisionDay || (readData().entries || []).map((x) => dayOf(x.submissionDate) || dayOf(x.submittedAt) || dayOf(x.createdAt)).filter(Boolean).sort()[0] || readData().date;
     if (!day) continue;
     const { revision, revisionDate } = revisionOn(e.key, day, configForDay(e.key, day, revisionsByKey.get(e.key) || []));
+    if (e.revision === revision && (e.revisionDate || null) === revisionDate) continue;
+    readData();
+    if (!data.entries) continue;
     Object.assign(data, { revision, revisionDay: day });
     fs.writeFileSync(file, JSON.stringify(data, null, 2));
     Object.assign(e, { revision, revisionDate, revisionDay: day });
@@ -206,7 +199,7 @@ if (!dryRun) {
   if (stampedDeleted) {
     fs.writeFileSync(path.join(root, 'index.json.tmp'), JSON.stringify(idx, null, 1));
     fs.renameSync(path.join(root, 'index.json.tmp'), path.join(root, 'index.json'));
-    console.log(`revision added to ${stampedDeleted} archived record(s) no longer in the database`);
+    console.log(`revision set or corrected on ${stampedDeleted} archived record(s) not re-archived this run`);
   }
 }
 console.log(`${dryRun ? 'would archive' : 'archived'} ${archived} pages (${entriesTotal} entries seen), unchanged ${unchanged}, CSV files updated ${csvWritten}` + (failed ? `, FAILED ${failed}` : ''));

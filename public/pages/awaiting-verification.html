@@ -281,7 +281,7 @@
     rows.sort(function (a, b) { return (a.submittedAt || Infinity) - (b.submittedAt || Infinity); });
     STATE.rows = rows;
     await loadDefs(rows.map(function (r) { return r.recordKey; }));
-    // a record saved under a different key than its master-index row (e.g. rec-7.8.9.1): find the row by document number
+    // a record saved under a different key than its master-index row (e.g. an old record key): find the row by document number
     rows.forEach(function (r) {
       if (r.href) return;
       var def = DEFS[r.recordKey];
@@ -353,7 +353,7 @@
   var JOBS = {};   // job key -> awaiting rows of that job
   // Daily-log records (chiller / water / LHA monitoring) are grouped the same way, by calendar day
   // (facility time) instead of job number: "verificationGroupBy": "day" or "dailyVerificationLog": true.
-  var DAY_KEYS = ['chiller-temperature-monitoring', 'water-monitoring', 'lha-water-monitoring', 'rec-7.8.9.1'];
+  var DAY_KEYS = ['chiller-temperature-monitoring', 'water-monitoring', 'lha-water-monitoring'];
   function groupMode(rk) {
     var d = DEFS[rk];
     if (d && d.verificationGroupBy != null) return (d.verificationGroupBy === 'job' || d.verificationGroupBy === 'day') ? d.verificationGroupBy : '';

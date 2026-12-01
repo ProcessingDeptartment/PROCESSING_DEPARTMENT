@@ -1738,7 +1738,7 @@
   // behaviour monitoring-log.js gives the chiller / water records, for flat (no-roster) form records:
   // the verifier sees every submission of a calendar day with its values, and every PDF is the month's log.
   // Attach to another record by adding its key here, or with "dailyVerificationLog": true in its config.
-  const DAILY_LOG_KEYS = ['rec-7.8.9.1', 'lha-water-monitoring'];
+  const DAILY_LOG_KEYS = ['lha-water-monitoring'];
   function isDailyLog(config) {
     if (!config || config.dailyVerificationLog === false) return false;
     return config.dailyVerificationLog === true || DAILY_LOG_KEYS.indexOf(config.recordKey) !== -1 || isJobLog(config);

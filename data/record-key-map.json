@@ -335,9 +335,9 @@
     "recordName": "water-monitoring",
     "docCode": null
   },
-  "rec-7.8.9.1": {
-    "recordName": "rec-7.8.9.1",
-    "docCode": null
+  "lha-water-monitoring": {
+    "recordName": "LHA Water Monitoring",
+    "docCode": "REC 7.8.9.1"
   },
   "chiller-temperature-monitoring": {
     "recordName": "chiller-temperature-monitoring",

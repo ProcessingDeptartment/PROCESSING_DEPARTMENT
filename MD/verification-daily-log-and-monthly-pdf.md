@@ -72,7 +72,7 @@ The central queue follows the same grouping, so it is no longer one line per ent
 | Part | Where | Records |
 |------|-------|---------|
 | Daily verification view, full log, monthly PDF | `public/lib/monitoring-log.js` | `chiller-temperature-monitoring`, `water-monitoring` |
-| Daily verification view, monthly PDF | `public/lib/form-record.js` | LHA water monitoring (page uses record key `rec-7.8.9.1`) |
+| Daily verification view, monthly PDF | `public/lib/form-record.js` | LHA water monitoring (page uses record key `lha-water-monitoring`) |
 | Job-grouped verification view (no print change) | `public/lib/form-record.js` | `drying-process` |
 | Grouped queue (by job / by day) | `public/pages/awaiting-verification.html` | all of the above |
 

@@ -7,7 +7,7 @@
 **Files to create/edit:**
 
 - `public/records/REC 7.8.9.1_LHA Water Monitoring.html` — remove wrong fields, add Now button, fix chiller Y/N
-- `public/data/record-defs/rec-7.8.9.1.json` — update field definitions
+- `public/data/record-defs/lha-water-monitoring.json` — update field definitions
 - `server/routes/specs.js` — ensure Y/N spec logic is wired (see field-specifications-system-instructions.md update)
 - DB — confirm `sub_lha_water_monitoring` table structure matches below
 - `public/pages/spec-admin.html` — Y/N bad-value selection (see field-specifications-system-instructions.md)
@@ -156,18 +156,18 @@ ALTER TABLE sub_lha_water_monitoring ADD COLUMN IF NOT EXISTS "completedBy" TEXT
 
 ### 4b. RecordDefinition check
 
-The record key must be `rec-7.8.9.1` and the sub-table key must be `sub_lha_water_monitoring`. Confirm in Neon:
+The record key must be `lha-water-monitoring` and the sub-table key must be `sub_lha_water_monitoring`. Confirm in Neon:
 
 ```sql
 SELECT id, key, "subTableKey", title
 FROM "RecordDefinition"
-WHERE key = 'rec-7.8.9.1';
+WHERE key = 'lha-water-monitoring';
 ```
 
 If the row is missing, insert it:
 ```sql
 INSERT INTO "RecordDefinition" (key, "subTableKey", title, active)
-VALUES ('rec-7.8.9.1', 'sub_lha_water_monitoring', 'LHA Water Monitoring', true)
+VALUES ('lha-water-monitoring', 'sub_lha_water_monitoring', 'LHA Water Monitoring', true)
 ON CONFLICT (key) DO NOTHING;
 ```
 
@@ -184,7 +184,7 @@ INSERT INTO field_specs (record_key, field_key, spec_min, spec_max,
   highlight_red, show_warning_bubble, gate_mode,
   auto_nc, nc_category, nc_severity, nc_optional_skip, label_override)
 VALUES (
-  'rec-7.8.9.1', 'temperature', 12, 18,
+  'lha-water-monitoring', 'temperature', 12, 18,
   true, true, 'warn_submit',
   true, 'LHA water temperature out of spec', 'minor', true,
   'LHA Water Temperature'
@@ -216,7 +216,7 @@ These are the same root cause: **stale cached JSON files**.
 
 ### The problem
 
-1. The record page loads its field definitions from a cached JSON file in `public/data/record-defs/rec-7.8.9.1.json`.
+1. The record page loads its field definitions from a cached JSON file in `public/data/record-defs/lha-water-monitoring.json`.
 2. When you edit a template in the Template Editor, it writes the change to the DB (`RecordFieldDef` / `RecordSectionDef`), but **does not regenerate the JSON cache file**.
 3. The `onSave` callback calls `location.reload()` — but the reload fetches the same stale JSON, so the change appears to have been lost. It hasn't been lost in the DB; it's just not in the cache.
 4. The same stale cache means the spec admin tab settings are not being picked up by the live form.

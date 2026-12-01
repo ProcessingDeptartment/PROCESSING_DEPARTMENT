@@ -169,7 +169,7 @@ Response shape:
   },
   {
     "id": 18,
-    "record_key": "rec-7.8.9.1",
+    "record_key": "lha-water-monitoring",
     "field_key": "chillerOperating",
     "spec_min": null,
     "spec_max": null,

@@ -59,33 +59,18 @@ if (blobs.length) {
 }
 
 // 3. Revision logs from the database (read-only).
-const revLog = new Map();
+const { loadRevisionLogs, revisionAt: revAt } = require('./revision-log.js');
+let revLog = new Map();
 if (!noDb) {
   const { PrismaClient } = await import('@prisma/client');
   const prisma = new PrismaClient();
-  const rows = await prisma.keyValue.findMany({ where: { key: { startsWith: 'document_revision:' } }, select: { key: true, value: true } });
-  for (const r of rows) {
-    let list; try { list = JSON.parse(r.value); } catch { continue; }
-    if (!Array.isArray(list)) continue;
-    revLog.set(r.key.slice('document_revision:'.length), list.map((e) => {
-      const t = Number(e.changedAt);
-      return { rev: Number(e.revisionNumber), at: Number.isFinite(t) ? (t < 1e12 ? t * 1000 : t) : Date.parse(e.changedAt) };
-    }).filter((e) => Number.isFinite(e.rev) && Number.isFinite(e.at)));
-  }
+  revLog = loadRevisionLogs(await prisma.keyValue.findMany({ where: { key: { startsWith: 'document_revision:' } }, select: { key: true, value: true } }));
   await prisma.$disconnect();
 }
-const revisionAt = (key, cfg, whenMs) => revisionInfo(key, cfg, whenMs).rev;
-// Revision in force at a time, and the date of that revision's log entry (null when it is the template's start).
-const revisionInfo = (key, cfg, whenMs) => {
-  const hits = (revLog.get(key) || []).filter((e) => e.at <= whenMs).sort((a, b) => a.rev - b.rev || a.at - b.at);
-  if (hits.length) return { rev: hits.at(-1).rev, date: new Date(hits.at(-1).at).toISOString().slice(0, 10) };
-  return { rev: Number.isInteger((cfg || {}).docRevisionStart) ? cfg.docRevisionStart : 1, date: null };
-};
-// Date a revision came into force, from the log (for templates, whose own date is just when they were saved).
-const revisionDateOf = (key, rev) => {
-  const hit = (revLog.get(key) || []).filter((e) => e.rev === rev).sort((a, b) => a.at - b.at)[0];
-  return hit ? new Date(hit.at).toISOString().slice(0, 10) : null;
-};
+// Revision in force at a time (see revision-log.js) and its date. A revision is identified by number AND date: a
+// number can come back (Chiller: 10 on 18 Nov, 10 again on 30 Nov after 11 and 12), and those are different revisions.
+const revisionInfo = (key, cfg, whenMs) => { const r = revAt(revLog, key, whenMs, (cfg || {}).docRevisionStart); return { rev: r.revision, date: r.revisionDate }; };
+const revId = (ri) => ri.rev + '@' + (ri.date || 'start');
 
 // 4. Archive anything not already there. Existing entries were hashed either on the raw file or on re-stringified JSON.
 const root = archiveRoot();
@@ -100,16 +85,16 @@ const labels = new Set(index.map((e) => e.key + '|' + e.label));
 const latest = new Map();
 for (const v of versions) {
   let cfg; try { cfg = JSON.parse(content.get(v.blob)); } catch { continue; }   // a broken commit (later fixed)
-  v.cfg = cfg; v.key = cfg.recordKey || v.key; v.rev = revisionAt(v.key, cfg, Date.parse(v.when));
-  latest.set(v.key + '|' + v.rev, v);                                             // oldest first, so the last one wins
+  v.cfg = cfg; v.key = cfg.recordKey || v.key; v.ri = revisionInfo(v.key, cfg, Date.parse(v.when)); v.rev = v.ri.rev;
+  latest.set(v.key + '|' + revId(v.ri), v);                                       // oldest first, so the last one wins
 }
 // A revision raised in the app after the form file last changed has no file version of its own: the current file
 // is what is in force under it, so file that under the new revision too.
 const newest = new Map();
 for (const v of versions) if (v.cfg) newest.set(v.key, v);
 for (const v of newest.values()) {
-  const rev = revisionAt(v.key, v.cfg, Date.now());
-  if (rev !== v.rev && !latest.has(v.key + '|' + rev)) latest.set(v.key + '|' + rev, { ...v, rev, when: new Date().toISOString(), revisedOnly: true });
+  const ri = revisionInfo(v.key, v.cfg, Date.now());
+  if (revId(ri) !== revId(v.ri) && !latest.has(v.key + '|' + revId(ri))) latest.set(v.key + '|' + revId(ri), { ...v, ri, rev: ri.rev, when: new Date().toISOString(), revisedOnly: true });
 }
 
 let archived = 0, unchanged = 0, failed = 0;
@@ -120,7 +105,7 @@ try {
     const { cfg, key, rev } = v;
     const raw = content.get(v.blob);
     const hash = sha(JSON.stringify(cfg));
-    if (v.revisedOnly ? index.some((e) => e.key === key && e.revision === rev)
+    if (v.revisedOnly ? index.some((e) => e.key === key && e.revision === rev && (e.revisionDate || null) === v.ri.date)
       : (have.has(key + '|' + hash) || have.has(key + '|' + sha(raw)))) { unchanged++; continue; }
     have.add(key + '|' + hash);
 
@@ -134,7 +119,7 @@ try {
     const title = [cfg.docCode, cfg.title || key].filter(Boolean).join(' — ') + ` (record template, rev ${rev}, ${date})`;
     const entry = writeArchiveEntry({
       type: 'record-def', key, label, title, data: cfg,
-      meta: { sha256: hash, revision: rev, revisionDate: revisionDateOf(key, rev), commit: v.commit.slice(0, 7), committedAt: v.when },
+      meta: { sha256: hash, revision: rev, revisionDate: v.ri.date, commit: v.commit.slice(0, 7), committedAt: v.when },
       html: buildHtmlPage({ title, archivedAt: v.when, bodyHtml: recordDefToHtml(cfg) }),
     });
     if (entry) archived++; else failed++;
@@ -153,8 +138,7 @@ const byHash = new Map();
 for (const v of versions) {
   const raw = content.get(v.blob);
   let cfg; try { cfg = JSON.parse(raw); } catch { continue; }
-  const info = { when: v.when, rev: revisionAt(cfg.recordKey || v.key, cfg, Date.parse(v.when)) };
-  byHash.set(sha(raw), info); byHash.set(sha(JSON.stringify(cfg)), info);
+  byHash.set(sha(raw), { when: v.when }); byHash.set(sha(JSON.stringify(cfg)), { when: v.when });
 }
 const readArchived = (rel) => { try { return JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8')); } catch { return {}; } };
 const all = readIndex(root);
@@ -163,19 +147,19 @@ for (const e of all) {
   if (e.type !== 'record-def') continue;
   const known = byHash.get(e.sha256);
   const when = e.committedAt || (known && known.when) || e.archivedAt;
-  const rev = Number.isInteger(e.revision) ? e.revision : known ? known.rev : revisionAt(e.key, readArchived(e.jsonPath), Date.parse(when));
-  const g = e.key + '|' + rev;
+  // Always re-worked out from the log (earlier runs stamped "highest number", which missed corrections).
+  const ri = revisionInfo(e.key, readArchived(e.jsonPath), Date.parse(when));
+  const g = e.key + '|' + revId(ri);
   if (!groups.has(g)) groups.set(g, []);
-  groups.get(g).push({ e, rev, t: Date.parse(when) || 0 });
+  groups.get(g).push({ e, ri, t: Date.parse(when) || 0 });
 }
 const drop = new Set();
 let stamped = 0;
 for (const list of groups.values()) {
   list.sort((a, b) => b.t - a.t);
-  const keep = list[0].e;
-  if (!Number.isInteger(keep.revision)) { keep.revision = list[0].rev; stamped++; }
-  const rd = revisionDateOf(keep.key, keep.revision);
-  if ((keep.revisionDate || null) !== rd) { keep.revisionDate = rd; stamped++; }
+  const keep = list[0].e, ri = list[0].ri;
+  if (keep.revision !== ri.rev) { keep.revision = ri.rev; stamped++; }
+  if ((keep.revisionDate || null) !== ri.date) { keep.revisionDate = ri.date; stamped++; }
   for (const x of list.slice(1)) drop.add(x.e);
 }
 console.log(`one version per revision: ${groups.size} revisions kept, ${dryRun ? 'would move' : 'moving'} ${drop.size} older versions to _superseded-versions`);
