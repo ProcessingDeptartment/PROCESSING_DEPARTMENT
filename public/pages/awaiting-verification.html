@@ -791,6 +791,7 @@
     var pairs = cols.map(function (col) {
       var v;
       var red = false;
+      var ooswPct = null;
       if (col.key === '__jobweights_oosw' || col.key === '__jobweights_cooked') {
         var jwf = jobWeightsFor(row, def);
         if (jwf === 'loading') v = 'Loading…';
@@ -802,6 +803,7 @@
           // cooked weight above OOSW = possible batch mix
           red = jwf.oosw != null && jwf.oosw < jwf.cooked;
           if (isOosw && jwf.oosw == null) red = false;
+          if (red && jwf.oosw > 0) ooswPct = Math.round((jwf.cooked / jwf.oosw - 1) * 100);
         }
       } else if (col.key === '__roster_total') {
         v = rosterTotal(def, row, col.idx);
@@ -810,6 +812,7 @@
         if (rt && jw0 && rt.sum === jw0.column && rt.where && (rt.where[jw0.processColumn] || []).indexOf(jw0.cook) !== -1) {
           var jwr = jobWeightsFor(row, def);
           red = !!(jwr && jwr !== 'loading' && jwr.oosw != null && jwr.oosw < jwr.cooked);
+          if (red && jwr.oosw > 0) ooswPct = Math.round((jwr.cooked / jwr.oosw - 1) * 100);
         }
       } else if (col.key === '__roster_count') {
         v = row.rosterCount != null ? String(row.rosterCount) : '—';
@@ -819,7 +822,7 @@
         else if (typeof raw === 'object') v = JSON.stringify(raw);
         else v = String(raw);
       }
-      return { label: col.label, value: v, red: red };
+      return { label: col.label, value: v, red: red, ooswPct: ooswPct };
     }).filter(function (p) { return p.value !== '—' || cols.length <= 4; });
 
     if (!pairs.length && blocks) return blocks;
@@ -827,9 +830,9 @@
       return '<span style="color:#8a939b;font-size:12px;">No field values captured on this entry.</span>';
     }
     return '<dl class="vals">' + pairs.map(function (p) {
-      return '<dt' + (p.red ? ' style="color:#a3352d;font-weight:700;"' : '') + '>' + esc(p.label) + '</dt>' +
-        '<dd' + (p.red ? ' style="color:#fff;background:#c0392b;font-weight:700;padding:1px 8px;border-radius:4px;display:inline-block;" title="OOSW is lower than the total cooked weight — possible batch mix"' : '') + '>' +
-        esc(p.value) + (p.red ? ' ? OOSW lower than cooked weight' : '') + '</dd>';
+      return '<dt>' + esc(p.label) + '</dt>' +
+        '<dd' + (p.red ? ' style="color:#c0392b;"' : '') + '>' +
+        esc(p.value) + (p.red ? ' — OOSW is higher by ' + (p.ooswPct != null ? p.ooswPct + '%' : '') : '') + '</dd>';
     }).join('') + '</dl>' + blocks;
   }
 
