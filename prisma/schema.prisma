@@ -2485,7 +2485,7 @@ model Sub_grading_production_log_cultivated {
   g51to55                  Float?
   g56to60                  Float?
   g60plus                  Float?
-  bGrade                   Float?
+  bGradeTotal              Float?
   comments                 String?
   actualGradedWeight       Float?
   yield                    Float?
@@ -2546,7 +2546,7 @@ model Sub_grading_production_log_ranched {
   g200plus                 Float?
   darkUnder100g            Float?
   dark100gPlus             Float?
-  bGrade                   Float?
+  bGradeTotal              Float?
   comments                 String?
   actualGradedWeight       Float?
   yield                    Float?
