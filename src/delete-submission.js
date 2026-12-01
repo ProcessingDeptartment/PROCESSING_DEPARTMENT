@@ -155,6 +155,15 @@ module.exports = function registerDeleteSubmission(app, prisma) {
     }
     const summary = entrySummary(target);
 
+    // Cascade targets: when a grading production log entry is deleted, also remove linked records
+    // in REC 7.4.4 (grading-boxing-traceability) and REC 7.4.5 (boxing-and-labelling / closed-box-inspection).
+    const GRADING_LOG_KEYS = new Set([
+      'formrecord:grading-production-log-cultivated',
+      'formrecord:grading-production-log-ranched',
+    ]);
+    const isGradingLog = GRADING_LOG_KEYS.has(key);
+    const gradingJobNo = isGradingLog ? (target.values && (target.values.jobNo || target.values.job_no)) || null : null;
+
     // --- Remove the entry and write back ---
     const updated = entries.filter(e => e && e.id !== submissionId);
     const newValue = JSON.stringify(updated);
@@ -191,6 +200,29 @@ module.exports = function registerDeleteSubmission(app, prisma) {
         // Per-entry trail: the removed entry's JSON, who removed it.
         await recordEntryHistory(tx, key, row.value, newValue, { actor: v1.displayName, role: v1.title || '' }, 'delete-submission');
 
+        // Cascade: remove linked grading records when a grading production log entry is deleted.
+        if (isGradingLog) {
+          // Find closed boxes created by this specific submission (by submission ID).
+          const closedBoxes = await tx.closedBox.findMany({
+            where: { sourceSubmissionId: submissionId },
+            select: { boxCode: true },
+          });
+          const boxCodes = closedBoxes.map(b => b.boxCode);
+
+          // Delete boxing-and-labelling (REC 7.4.5) inspection records for those boxes.
+          if (boxCodes.length > 0) {
+            await tx.sub_boxing_and_labelling.deleteMany({ where: { binCode: { in: boxCodes } } });
+          }
+
+          // Delete the closed-box rows themselves.
+          await tx.closedBox.deleteMany({ where: { sourceSubmissionId: submissionId } });
+
+          // Delete grading-boxing-traceability (REC 7.4.4) rows for this job.
+          if (gradingJobNo) {
+            await tx.sub_grading_boxing_traceability.deleteMany({ where: { jobNo: gradingJobNo } });
+          }
+        }
+
         // Audit row 2: the reason + second signatory (stored as a separate note row).
         await tx.keyValueHistory.create({
           data: {
@@ -218,7 +250,8 @@ module.exports = function registerDeleteSubmission(app, prisma) {
 
       // Log to server console for immediate visibility.
       console.log(`[delete-submission] ${key} | entry ${submissionId} (${summary}) deleted`
-        + ` | by ${v1.displayName}${v2 ? ' + ' + v2.displayName : ' (admin single-auth)'} | reason: ${String(reason).trim()}`);
+        + ` | by ${v1.displayName}${v2 ? ' + ' + v2.displayName : ' (admin single-auth)'} | reason: ${String(reason).trim()}`
+        + (isGradingLog ? ` | cascade: REC 7.4.4/7.4.5 for job ${gradingJobNo || '(no jobNo)'}` : ''));
 
       res.json({ ok: true, removed: { id: submissionId, summary }, remaining: updated.length });
     } catch (e) {
