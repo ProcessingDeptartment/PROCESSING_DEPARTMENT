@@ -3199,7 +3199,10 @@
           if (slideCur < 0) slideCur = 0;
         }
         const bgp = roster.fixedGroups && roster.fixedGroups.bGradePrefix;
-        const bgToggleBtn = bgp ? `<button type="button" class="fr-bin-bgrade-toggle no-print" data-bgrade-toggle aria-expanded="false">▸ B-grade</button>` : '';
+        const bgGrades = bgp ? rows.filter(r => String(r[fg && fg.column] || '').startsWith(bgp)).map(r => String(r[fg.column])) : [];
+        const bgSelect = bgp && bgGrades.length
+          ? `<div class="fr-bin-bgrade-row no-print"><select class="fr-bin-bgrade-select" data-bgrade-select><option value="">+ Add B-grade bin…</option>${bgGrades.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></div>`
+          : '';
         container.innerHTML = (roster.fixedGroups ? `<div class="fr-bin-row fr-bin-thead" aria-hidden="true"><span>${esc(roster.rowTitle || 'Bin')}</span><span>Start kg</span><span>Confirm kg</span><span>Full boxes</span><span>Final kg</span><span>Graded kg</span></div>` : '')
           + rows.map((r, i) => {
             const html = rosterRowHtml(ns, i, r, roster);
@@ -3208,7 +3211,7 @@
             }
             return html;
           }).join('')
-          + bgToggleBtn;
+          + bgSelect;
 
               if (typeof wireYesNo === 'function') wireYesNo(container);
               if (typeof wireJobNumber === 'function') wireJobNumber(container);
@@ -3710,15 +3713,19 @@
       }
       if (fg) { paintBinRows(); container.addEventListener('input', paintBinRows); }
 
-      // bGradePrefix toggle: "▸ B-grade" button shows/hides hidden B-grade rows.
+      // bGradePrefix select: picking a B-grade size from the dropdown reveals just that row.
       if (bgp) {
-        container.addEventListener('click', (e) => {
-          const btn = e.target.closest('[data-bgrade-toggle]');
-          if (!btn) return;
-          const expanded = btn.getAttribute('aria-expanded') === 'true';
-          container.querySelectorAll('.fr-bin-bgrade').forEach(row => { row.hidden = expanded; });
-          btn.setAttribute('aria-expanded', String(!expanded));
-          btn.textContent = (expanded ? '▸' : '▾') + ' B-grade';
+        container.addEventListener('change', (e) => {
+          const sel = e.target.closest('[data-bgrade-select]');
+          if (!sel) return;
+          const grade = sel.value;
+          if (!grade) return;
+          container.querySelectorAll('.fr-bin-bgrade').forEach(row => {
+            const rowIdx = Number(row.dataset.rosterRow);
+            const r = readRow(rowIdx);
+            if (String(r[fg.column] || '') === grade) row.hidden = false;
+          });
+          sel.value = '';
         });
       }
 
