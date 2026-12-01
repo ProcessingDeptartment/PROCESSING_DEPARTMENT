@@ -3,9 +3,8 @@
 //   <COMPLETED_RECORDS_DIR>\<jobNo>\<RecordTitle> - <date>.pdf
 //       One folder per job number; every verified record entry for that job.
 //
-//   <COMPLETED_RECORDS_DIR>\Monitoring\<Record Name>\<YYYY-MM>.pdf
-//       One file per month per monitoring record, named by the month of the latest
-//       verification (so the file only appears once all entries are signed off).
+//   <COMPLETED_RECORDS_DIR>\Monitoring Logs\<doc>_<title>\<doc>_<title>_<YYYY-MM>.pdf
+//       Monitoring records (no job number): a folder per record, one file per month, replaced as the month fills up.
 //
 // Always replaces existing files -- re-running is safe. Where several archive entries map to the same file, the most
 // recently archived wins. Afterwards, any PDF this export would name (pattern below) that was NOT written this run is
@@ -93,10 +92,7 @@ const PREREQUISITES = {
   'dry-monitoring': ['dried-abalone-transfer'],
 };
 
-// Monitoring: group all index entries by (recordKey, submissionMonth) first so we
-// can find the latest verification date across all entries of that month.
-// Map key: `${recordKey}|${submissionMonth}`
-const monGroups = new Map();
+const MON = 'Monitoring Logs';
 
 let jobsCopied = 0, monitoringCopied = 0, jobsSkipped = 0, jobsHeld = 0;
 const held = new Set();
@@ -110,20 +106,11 @@ for (const e of index) {
   // Job-linked: any record with a batchField goes into the job number folder.
   // Records without a batchField (pure monitoring logs) go to Monitoring.
   if (!cfg.batchField) {
-    // Extract submission month from jsonPath, e.g. "json/completed-records/water-monitoring/2026-11/..."
-    const m = e.jsonPath.match(/\/(\d{4}-\d{2})\//);
-    if (!m) continue;
-    const submissionMonth = m[1];
-    const gk = e.key + '|' + submissionMonth;
-    if (!monGroups.has(gk)) {
-      monGroups.set(gk, {
-        key: e.key,
-        submissionMonth,
-        recordName: safeFile(cfg.title || e.key),
-        entries: [],
-      });
-    }
-    monGroups.get(gk).entries.push(e);
+    // One page per month, labelled YYYY-MM (older runs labelled them 'log' -- skipped, superseded).
+    if (!/^\d{4}-\d{2}$/.test(e.label || '')) continue;
+    const src = e.pdfPaths.map((p) => path.join(ARCHIVE, p)).find((f) => fs.existsSync(f));
+    const rec = safeFile((cfg.docCode || e.key) + '_' + (cfg.title || e.key));
+    if (src) plan(src, path.join(EXPORT, MON, rec, rec + '_' + e.label + '.pdf'), e.archivedAt).kind = 'mon';
     continue;
   }
 
@@ -165,42 +152,15 @@ for (const e of index) {
 }
 for (const p of planned.values()) if (p.kind === 'job' && copyPdf(p.src, p.dest)) jobsCopied++;
 
-// ── Monitoring export ─────────────────────────────────────────────────────────
-for (const { key, submissionMonth, recordName, entries } of monGroups.values()) {
-  // Find the latest verification date across all entries of this month.
-  let latestVerifMonth = null;
-  for (const e of entries) {
-    const data = readJson(e.jsonPath);
-    if (!data) continue;
-    for (const entry of (data.entries || [])) {
-      const vd = entry?.verification?.verifiedDate;
-      if (vd && vd.slice(0, 7) > (latestVerifMonth || '')) latestVerifMonth = vd.slice(0, 7);
-    }
-  }
-  const exportMonth = latestVerifMonth || submissionMonth;
-
-  // Pick the most recently archived PDF that exists on disk.
-  const sorted = [...entries].sort((a, b) => (b.archivedAt || '').localeCompare(a.archivedAt || ''));
-  let srcPdf = null;
-  outer: for (const e of sorted) {
-    for (const p of (e.pdfPaths || [])) {
-      const f = path.join(ARCHIVE, p);
-      if (fs.existsSync(f)) { srcPdf = f; break outer; }
-    }
-  }
-  if (!srcPdf) continue;
-
-  const dest = path.join(EXPORT, 'Monitoring', recordName, exportMonth + '.pdf');
-  plan(srcPdf, dest, '').kind = 'mon';
-  if (copyPdf(srcPdf, dest)) monitoringCopied++;
-}
+for (const p of planned.values()) if (p.kind === 'mon' && copyPdf(p.src, p.dest)) monitoringCopied++;
 
 // ── Clean up outdated copies ──────────────────────────────────────────────────
 // Only names this export produces: "<doc>_<title>_<JOBNO>.pdf" in that job's folder, the older
-// "<title> - <date>.pdf" / "<title> (..).pdf" job files, and Monitoring\<record>\<YYYY-MM>.pdf.
+// "<title> - <date>.pdf" / "<title> (..).pdf" job files, Monitoring Logs\<doc>_<title>\<doc>_<title>_<YYYY-MM>.pdf, and the old Monitoring\<record>\<YYYY-MM>.pdf.
 const ours = (rel) => {
   const parts = rel.split(path.sep), file = parts.at(-1), folder = parts.at(-2) || '';
-  if (parts[0] === 'Monitoring') return parts.length === 3 && /^\d{4}-\d{2}\.pdf$/i.test(file);
+  if (parts[0] === 'Monitoring') return parts.length === 3 && /^\d{4}-\d{2}\.pdf$/i.test(file);   // old layout
+  if (parts[0] === MON) return parts.length === 3 && file.toLowerCase().startsWith(folder.toLowerCase() + '_') && /_\d{4}-\d{2}\.pdf$/i.test(file);
   return parts.length >= 2 && (file.toLowerCase().endsWith('_' + folder.toLowerCase() + '.pdf') || / - \d{4}-\d{2}-\d{2}\.pdf$/i.test(file) || / \(.*\)\.pdf$/i.test(file));
 };
 const removed = [], foreign = [];

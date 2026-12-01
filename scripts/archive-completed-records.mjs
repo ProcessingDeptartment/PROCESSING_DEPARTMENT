@@ -114,9 +114,9 @@ try {
       const entry = { ...parsed, id: row.id, status: verification ? 'verified' : 'submitted', ...(verification ? { verification } : {}) };
       const jobNo = jobNoOf(entry, recordKey);
       // Job-based records: group ALL entries for a job together regardless of day (each steam is a
-      // separate submission but they all belong to one job page). Monitoring logs (no jobNo) stay
-      // grouped by day so each day produces its own page.
-      const gk = jobNo != null ? String(jobNo) : (day + '|');
+      // separate submission but they all belong to one job page). Monitoring logs (no jobNo) are
+      // grouped by month.
+      const gk = jobNo != null ? String(jobNo) : (day.slice(0, 7) + '|');   // monitoring: one page per month
       if (!groups.has(gk)) groups.set(gk, { day, jobNo, entries: [] });
       else { const g = groups.get(gk); if (day > g.day) g.day = day; }  // track latest day for subdir
       groups.get(gk).entries.push(entry);
@@ -151,8 +151,9 @@ try {
       g.entries.sort((a, b) => String(a.id).localeCompare(String(b.id)));   // stable order -> stable hash
       entriesTotal += g.entries.length;
       const hash = sha(JSON.stringify(g.entries));
-      // Records with no job number (monitoring logs) get one page per day.
-      const name = g.jobNo ? String(g.jobNo) : 'log';
+      // Records with no job number (monitoring logs) get one page per month, named YYYY-MM; it is re-archived (and
+      // re-printed) as the month fills up. (Was 'log' for every group, so each one replaced the one before.)
+      const name = g.jobNo ? String(g.jobNo) : g.day.slice(0, 7);
       const startDay = g.entries
         .map(e => dayOf(e.submissionDate) || dayOf(e.submittedAt) || dayOf(e.createdAt))
         .filter(Boolean)
