@@ -179,7 +179,7 @@ async function main() {
   const { keyValues, dateFields, relational, counts, migrations, hist } = snap;
 
   // Append the new history rows to their month files, then check the files hold exactly what the database holds.
-  const historyOut = {}, histBad = [];
+  const historyOut = {}, histBad = [], histNote = [];
   for (const t of APPEND_ONLY) {
     const { fresh, dbCount } = hist[t];
     const tDir = path.join(histRoot, t);
@@ -195,7 +195,10 @@ async function main() {
       const buf = fs.readFileSync(path.join(tDir, f));
       for (let i = 0; i < buf.length; i++) if (buf[i] === 10) saved++;
     }
-    if (saved !== dbCount) histBad.push(`${t} (files ${saved}, database ${dbCount})`);
+    // Fewer rows on file than in the database = rows missing from the backup (a failure). More = rows deleted from
+    // the database after they were backed up: kept here on purpose (that is what the history is for), just noted.
+    if (saved < dbCount) histBad.push(`${t} (files ${saved}, database ${dbCount})`);
+    else if (saved > dbCount) histNote.push(`${t}: ${saved - dbCount} row(s) kept in the backup that are no longer in the database`);
     counts[t] = dbCount;
     historyOut[t] = { dir: 'history/' + t, rows: dbCount, lastId: histState[t].lastId, addedThisRun: fresh.length };
   }
@@ -253,6 +256,7 @@ async function main() {
   console.log(`      definitions: ${defFile}  (${defIsNew ? 'NEW - definitions changed since last backup' : 'unchanged, reused'})`);
   for (const [t, h] of Object.entries(historyOut)) console.log(`      ${t}: ${h.addedThisRun} new row(s) added, ${h.rows} in total  (history\\${t})`);
   if (!ok) console.log(`      MISMATCH after re-read: ${bad.join(', ')}`);
+  for (const n of histNote) console.log(`      note: ${n}`);
   console.log(`      -> ${dir}`);
 
   // Log the run in the database so the API status page can show the latest archive (the API
