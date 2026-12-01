@@ -531,8 +531,12 @@ async function printJob(job) {
       return { state, size: 0, err: (errMsg || '') + (seen ? ' page: ' + seen : '') };
     }
 
-    // For record jobs: navigate to the captured print sheet and print that clean page.
-    if (job.isRecord && job.token) {
+    // For record jobs: navigate to the captured print sheet and print that clean page. A blank daily-log template
+    // (e.g. LHA Water Monitoring) prints in place and captures no sheet: print the page itself. A record with no sheet
+    // is a failure -- never print the /__sheet 404 and count it as saved.
+    if (job.isRecord && job.token && !sheets.has(job.token)) {
+      if (!templates.has(job.token)) return { state: 'error', size: 0, err: 'print sheet was not captured' };
+    } else if (job.isRecord && job.token) {
       loaded = false; inflight = 0; lastNet = Date.now();
       await send('Page.navigate', { url: `${BASE}/__sheet/${job.token}` }, sessionId);
       const sheetDeadline = Date.now() + 30000;
