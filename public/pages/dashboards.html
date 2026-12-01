@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboards</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32.png"><link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#A9763A">
+<style>
+  body{ font-family:'Segoe UI',system-ui,sans-serif; color:#1b2330; background:#f4f5f3; font-size:13px; line-height:1.4; margin:0; }
+  .header{ background:#1d2b38; color:#f4f1e8; padding:16px 20px; }
+  .header h1{ margin:0; font-size:18px; font-weight:600; }
+  .header p{ margin:4px 0 0; color:#b9c3cc; font-size:12px; }
+  .back-link{ display:inline-block; margin-top:6px; color:#b9c3cc; text-decoration:none; font-size:12px; }
+  .back-link:hover{ color:#fff; }
+  .container{ max-width:900px; margin:0 auto; padding:20px; }
+
+  .block-grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+  @media (max-width:559px){ .block-grid{ grid-template-columns:minmax(0,1fr); } }
+  .block{ display:flex; flex-direction:column; gap:6px; min-height:100px; box-sizing:border-box; padding:16px; background:#fff; border:1px solid #e2e4e3; border-left:4px solid #15803d; border-radius:8px; box-shadow:0 1px 2px rgba(0,0,0,.05); text-decoration:none; color:#1b2330; transition:background .1s; -webkit-tap-highlight-color:transparent; }
+  .block:hover{ background:#f9fafb; }
+  .block:active{ background:#f4f1e8; border-left-width:8px; padding-left:12px; }
+  .block:focus-visible{ outline:3px solid #96652b; outline-offset:2px; }
+  .block-title{ font-size:16px; font-weight:700; color:#1b2330; }
+  .block-desc{ font-size:13px; color:#54606b; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div style="max-width:900px;margin:0 auto;">
+    <a class="back-link" href="/">&larr; Home</a>
+    <h1>Dashboards</h1>
+    <p>Live views, trends and summaries</p>
+  </div>
+</div>
+
+<div class="container">
+  <div class="block-grid">
+    <a class="block" href="production-dashboard.html">
+      <span class="block-title">Production</span>
+      <span class="block-desc">Live production floor snapshot — line status, seam data and quality overview</span>
+    </a>
+    <a class="block" href="dashboard.html">
+      <span class="block-title">Dashboard</span>
+      <span class="block-desc">24-hour at-a-glance overview of jobs, verifications and activity</span>
+    </a>
+    <a class="block" href="progress-dashboard.html">
+      <span class="block-title">Progress</span>
+      <span class="block-desc">Job progress summary across all open and recent jobs</span>
+    </a>
+    <a class="block" href="quality-trends.html">
+      <span class="block-title">Quality Trends</span>
+      <span class="block-desc">Trend charts for quality measurements across records</span>
+    </a>
+  </div>
+</div>
+
+</body>
+</html>
