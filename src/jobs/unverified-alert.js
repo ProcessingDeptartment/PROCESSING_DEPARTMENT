@@ -11,12 +11,13 @@ const { sendEmail } = require('../email');
 
 // Same sub_* tables as /api/verification/count-overdue.
 const UNION_TABLES = [
-  { table: 'sub_dry_export_pack_front_page', type: 'dry-export-pack-front-page' },
-  { table: 'sub_abalone_receiving',          type: 'abalone-receiving' },
-  { table: 'sub_bleeding_and_salting',       type: 'bleeding-and-salting' },
-  { table: 'sub_cans_produced',              type: 'cans-produced' },
-  { table: 'sub_dry_cooking',               type: 'dry-cooking' },
-  { table: 'sub_drying_process',            type: 'drying-process' },
+  { table: 'sub_abalone_receiving',                 type: 'abalone-receiving' },
+  { table: 'sub_drying_process',                    type: 'drying-process' },
+  { table: 'sub_dry_cooking',                       type: 'dry-cooking' },
+  { table: 'sub_dry_monitoring',                    type: 'dry-monitoring' },
+  { table: 'sub_dried_abalone_transfer',            type: 'dried-abalone-transfer' },
+  { table: 'sub_grading_production_log_cultivated', type: 'grading-production-log-cultivated' },
+  { table: 'sub_salting_oosw',                      type: 'salting-oosw' },
 ];
 
 const SITE_URL = (process.env.SITE_URL || 'https://processing-department.onrender.com').replace(/\/$/, '');
@@ -36,28 +37,22 @@ async function runUnverifiedAlert(prisma) {
 
   const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000);
 
-  // Build the UNION of all sub_* tables (same logic as count-overdue).
   const unionSql = UNION_TABLES.map(
-    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date FROM ${table} WHERE "submissionGroupId" IS NOT NULL`,
+    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date, id AS submission_id FROM ${table} WHERE "submissionGroupId" IS NOT NULL`,
   ).join('\nUNION ALL\n');
 
   try {
-    // Find overdue groups not yet verified AND not yet alerted.
+    // Find overdue groups with at least one unverified submission, not yet alerted.
     const rows = await prisma.$queryRawUnsafe(`
-      SELECT s.record_type, s.submission_group_id, s.submission_date
-      FROM (
-        SELECT DISTINCT record_type, submission_group_id, MIN(submission_date) AS submission_date
-        FROM (${unionSql}) all_subs
-        WHERE submission_date < $1
-        GROUP BY record_type, submission_group_id
-      ) s
-      LEFT JOIN submissions_group_verification v
-        ON v."recordType" = s.record_type AND v."submissionGroupId" = s.submission_group_id
-      LEFT JOIN unverified_alert_log a
-        ON a."recordType" = s.record_type AND a."submissionGroupId" = s.submission_group_id
-      WHERE v.id IS NULL
+      SELECT s.record_type, s.submission_group_id, MIN(s.submission_date) AS submission_date
+      FROM (${unionSql}) s
+      LEFT JOIN "VerificationEventEntry" vee ON vee."submissionId" = s.submission_id
+      LEFT JOIN unverified_alert_log a ON a."recordType" = s.record_type AND a."submissionGroupId" = s.submission_group_id
+      WHERE vee."submissionId" IS NULL
+        AND s.submission_date < $1
         AND a.id IS NULL
-      ORDER BY s.submission_date ASC
+      GROUP BY s.record_type, s.submission_group_id
+      ORDER BY MIN(s.submission_date) ASC
     `, cutoff);
 
     if (!rows.length) {
