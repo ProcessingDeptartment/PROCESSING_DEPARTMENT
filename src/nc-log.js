@@ -64,7 +64,7 @@ async function sendNCAlert(nc) {
     ['Category',     nc.category],
     ['Description',  nc.description],
     ['Job number',   nc.jobNumber || '—'],
-    ['Date/Time',    fmtDate(nc.raisedAt)],
+    ['Date raised',  fmtDate(nc.raisedAt)],
     ['CAR required', nc.carRequired ? 'YES — a CAR must be raised' : 'No'],
     ['Raised by',    nc.raisedBy],
   ];
