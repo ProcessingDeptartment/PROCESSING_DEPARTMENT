@@ -1,4 +1,4 @@
-ï»¿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 
@@ -30,7 +30,7 @@
 <script src="../lib/delete-submission-modal.js?v=1"></script>
 <script src="../lib/time-picker.js?v=2"></script>
 <script src="../lib/spec-gate.js?v=4"></script>
-  <script src="../lib/form-record.js?v=186"></script>
+  <script src="../lib/form-record.js?v=187"></script>
 <script>(function () {
   FormRecord.init({
     mount: '#frRoot',
@@ -40,7 +40,7 @@
     docRevisionStart: 5,
     listColumns: ['weekOf', 'checkedBy'],
     instructions: [
-      { label: 'Inspection', text: 'Inspect all equipment and devices daily. ?â€”? = Good condition/working, X = Faulty/damaged.' }
+      { label: 'Inspection', text: 'Inspect all equipment and devices daily. ?—? = Good condition/working, X = Faulty/damaged.' }
     ],
     sections: [
       { title: 'Week', fields: [
@@ -57,7 +57,7 @@
       columns: [
         { key: 'equipmentOrDevice', label: 'Equipment / device', type: 'text' },
         { key: 'date', label: 'Date', type: 'date' },
-        { key: 'condition', label: 'Condition (?â€”? good / X faulty)', type: 'select', options: ['?â€”?', 'X'] },
+        { key: 'condition', label: 'Condition (?—? good / X faulty)', type: 'select', options: ['?—?', 'X'] },
         { key: 'comments', label: 'Comments', type: 'text' }
       ]
     }

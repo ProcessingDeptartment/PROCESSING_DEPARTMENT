@@ -2923,6 +2923,8 @@
                   setCarry(inp, found.value, `Last final weight — job ${found.jobNumber || '?'}`
                     + (found.date ? ` (${fmtDDMMYYYY(found.date)})` : '')
                     + (found.status === 'draft' ? ', still a draft' : ''));
+                } else if (cp.defaults && cp.defaults[key] != null) {
+                  setCarry(inp, cp.defaults[key], 'Default tare weight');
                 } else {
                   setCarryHint(inp, 'No earlier weight for this bin — weigh it and enter the start weight');
                 }
