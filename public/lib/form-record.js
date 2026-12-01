@@ -475,9 +475,16 @@
   function computeRowDerived(col, row) {
     if (col.deriveDuration) return diffHHMM(row[col.deriveDuration.from], row[col.deriveDuration.to]);
     if (col.deriveLookup) return lookupMapValue(col.deriveLookup.map, row[col.deriveLookup.from]);
-    // deriveJoin: { parts: ['sizeGrade','binNo'], sep: '-' } -> "8g-10g-1"; blank until every part is filled.
+    // deriveJoin: { parts: ['sizeGrade','binNo'], sep: '-', codeMap: { sizeGrade: { 'Under 8g': 'u8', ... } }, pad: { binNo: 2 } }
     if (col.deriveJoin) {
-      const parts = col.deriveJoin.parts.map(k => String(row[k] == null ? '' : row[k]).trim());
+      const cm = col.deriveJoin.codeMap || {};
+      const pd = col.deriveJoin.pad || {};
+      const parts = col.deriveJoin.parts.map(k => {
+        let v = String(row[k] == null ? '' : row[k]).trim();
+        if (cm[k] && cm[k][v] != null) v = String(cm[k][v]);
+        if (pd[k] && v) v = v.padStart(pd[k], '0');
+        return v;
+      });
       return parts.every(Boolean) ? parts.join(col.deriveJoin.sep == null ? '-' : col.deriveJoin.sep) : '';
     }
     // deriveSum: { add: [...], subtract: [...], require: [...], dp } -- numlist-aware; a missing
@@ -498,7 +505,16 @@
   function sumRosterRows(f, rows) {
     const where = f.sumRosterWhere || null;
     return rows.reduce((sum, r) => {
-      if (where && Object.keys(where).some(k => String(r[k] || '').trim() !== String(where[k]))) return sum;
+      if (where) {
+        const fail = Object.keys(where).some(k => {
+          if (k.endsWith('Prefix')) {
+            const field = k.slice(0, -6);
+            return !String(r[field] || '').trim().startsWith(String(where[k]));
+          }
+          return String(r[k] || '').trim() !== String(where[k]);
+        });
+        if (fail) return sum;
+      }
       const n = sumNumList(r[f.sumRosterColumn]);
       return sum + (n === null ? 0 : n);
     }, 0);
@@ -3177,8 +3193,17 @@
           if (slideCur > rows.length - 1) slideCur = rows.length - 1;
           if (slideCur < 0) slideCur = 0;
         }
+        const bgp = roster.fixedGroups && roster.fixedGroups.bGradePrefix;
+        const bgToggleBtn = bgp ? `<button type="button" class="fr-bin-bgrade-toggle no-print" data-bgrade-toggle aria-expanded="false">▸ B-grade</button>` : '';
         container.innerHTML = (roster.fixedGroups ? `<div class="fr-bin-row fr-bin-thead" aria-hidden="true"><span>${esc(roster.rowTitle || 'Bin')}</span><span>Start kg</span><span>Confirm kg</span><span>Full boxes</span><span>Final kg</span><span>Graded kg</span></div>` : '')
-          + rows.map((r, i) => rosterRowHtml(ns, i, r, roster)).join('');
+          + rows.map((r, i) => {
+            const html = rosterRowHtml(ns, i, r, roster);
+            if (bgp && String(r[fg && fg.column] || '').startsWith(bgp)) {
+              return html.replace('class="fr-roster-row fr-bin-row"', 'class="fr-roster-row fr-bin-row fr-bin-bgrade" hidden');
+            }
+            return html;
+          }).join('')
+          + bgToggleBtn;
 
               if (typeof wireYesNo === 'function') wireYesNo(container);
               if (typeof wireJobNumber === 'function') wireJobNumber(container);
@@ -3675,6 +3700,18 @@
       }
       if (fg) { paintBinRows(); container.addEventListener('input', paintBinRows); }
 
+      // bGradePrefix toggle: "▸ B-grade" button shows/hides hidden B-grade rows.
+      if (bgp) {
+        container.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-bgrade-toggle]');
+          if (!btn) return;
+          const expanded = btn.getAttribute('aria-expanded') === 'true';
+          container.querySelectorAll('.fr-bin-bgrade').forEach(row => { row.hidden = expanded; });
+          btn.setAttribute('aria-expanded', String(!expanded));
+          btn.textContent = (expanded ? '▸' : '▾') + ' B-grade';
+        });
+      }
+
       // deriveEditable bin code: Edit button reveals input, Reset restores derived value and returns to chip.
       if (fg) {
         container.addEventListener('click', (e) => {
@@ -3742,8 +3779,12 @@
         const seq = fg.seqColumn ? el(fid(i, fg.seqColumn)) : null;
         const r = readRow(i);
         const grade = String(r[fg.column] || '');
-        // box k's code = grade-(seq - n + k): each box took the bin code of its moment.
-        const codeOf = (k, n) => grade + '-' + ((parseInt(seq && seq.value, 10) || 1) - n + k);
+        // Apply codeMap to grade for the bin code label shown on box sheets.
+        const _binIdCol = roster.binIdColumn ? roster.columns.find(c => c.key === roster.binIdColumn) : null;
+        const _gradeMap = _binIdCol && _binIdCol.deriveJoin && _binIdCol.deriveJoin.codeMap && _binIdCol.deriveJoin.codeMap[fg.column];
+        const _mappedGrade = g => (_gradeMap && _gradeMap[g] != null) ? String(_gradeMap[g]) : g;
+        // box k's code = {gradeCode}-{seq - n + k}: each box took the bin code of its moment.
+        const codeOf = (k, n) => _mappedGrade(grade) + '-' + String((parseInt(seq && seq.value, 10) || 1) - n + k).padStart(2, '0');
         // One box per open: weigh, "Add full box", sheet closes. Tap outside to cancel.
         const n0 = nBoxes(hidden.value).length;
         const sh = binSheet(`<h3>Full box ${esc(codeOf(n0, n0))}</h3>
