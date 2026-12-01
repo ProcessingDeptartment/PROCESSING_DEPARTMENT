@@ -3667,6 +3667,9 @@
       if (fgNew && fg.seqColumn) loadFixedGroupSeq();
 
       function loadFixedGroupSeq() {
+        const seqColDef = roster.columns.find(c => c.key === fg.seqColumn);
+        const baseKey = seqColDef && seqColDef.deriveBoxSeq && seqColDef.deriveBoxSeq.base;
+        const baseColDef = baseKey && roster.columns.find(c => c.key === baseKey);
         const dateEl = fg.dateField ? el('fr_f_' + fg.dateField) : null;
         const before = (dateEl && dateEl.value) || new Date().toISOString().slice(0, 10);
         const path = `/api/roster-last-by-group/${encodeURIComponent(fg.seqColumn)}?sources=${encodeURIComponent((fg.sources || [config.recordKey]).join(','))}`
@@ -3679,16 +3682,29 @@
           .catch(() => ({}))
           .then(found => {
             found = found || {};
-            let touched = null;
+            let anySet = false;
             rows.forEach((_, i) => {
-              const inp = el(fid(i, fg.seqColumn));
               const g = el(fid(i, fg.column));
-              if (!inp || !g || String(inp.value).trim()) return;
-              const hit = found[String(g.value).trim()];
-              inp.value = String((hit && parseInt(hit.value, 10)) || 1);
-              touched = inp;
+              if (!g) return;
+              const grade = String(g.value).trim();
+              const hit = found[grade];
+              const prevBinNo = hit && parseInt(hit.value, 10);
+              if (baseKey) {
+                // deriveBoxSeq: seed startBinNo so binNo = startBinNo + 1 + boxes
+                const baseInp = el(fid(i, baseKey));
+                if (!baseInp || String(baseInp.value).trim()) return;
+                const defs = baseColDef && baseColDef.defaults;
+                const defVal = defs && defs[grade] != null ? defs[grade] : 0;
+                baseInp.value = String(prevBinNo != null ? prevBinNo : defVal);
+                anySet = true;
+              } else {
+                const inp = el(fid(i, fg.seqColumn));
+                if (!inp || String(inp.value).trim()) return;
+                inp.value = String(prevBinNo || 1);
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+              }
             });
-            if (touched) touched.dispatchEvent(new Event('input', { bubbles: true }));
+            if (baseKey && anySet) renderRosterDerived();
           });
       }
 
