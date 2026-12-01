@@ -1486,6 +1486,21 @@ require('./delete-submission')(app, prisma); // double-signoff submission deleti
 require('./submission-read')(app, prisma);    // read API over the sub_* tables
 mountEntryHistory(app, prisma);                 // per-entry audit trail read API
 
+// ── Daily verification summary email (called externally via cron) ──────────
+const { runDailyVerificationSummary } = require('./jobs/daily-verification-summary');
+app.post('/api/verification/daily-summary', async (req, res) => {
+  const auth = req.get('Authorization') || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  if (!token || token !== process.env.API_KEY) return res.status(401).json({ error: 'Unauthorized' });
+  try {
+    const result = await runDailyVerificationSummary(prisma);
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    console.error('[daily-summary] failed:', e.message);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 // ── Hourly background job: 48-hr unverified record email alerts ────────────
 const { runUnverifiedAlert } = require('./jobs/unverified-alert');
 runUnverifiedAlert(prisma).catch((e) => console.error('[unverified-alert] startup run failed:', e.message));
