@@ -38,7 +38,7 @@ async function runUnverifiedAlert(prisma) {
 
   // Build the UNION of all sub_* tables (same logic as count-overdue).
   const unionSql = UNION_TABLES.map(
-    ({ table, type }) => `SELECT '${type}' AS record_type, submission_group_id, submission_date FROM ${table} WHERE submission_group_id IS NOT NULL`,
+    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date FROM ${table} WHERE "submissionGroupId" IS NOT NULL`,
   ).join('\nUNION ALL\n');
 
   try {
@@ -52,9 +52,9 @@ async function runUnverifiedAlert(prisma) {
         GROUP BY record_type, submission_group_id
       ) s
       LEFT JOIN submissions_group_verification v
-        ON v.record_type = s.record_type AND v.submission_group_id = s.submission_group_id
+        ON v."recordType" = s.record_type AND v."submissionGroupId" = s.submission_group_id
       LEFT JOIN unverified_alert_log a
-        ON a.record_type = s.record_type AND a.submission_group_id = s.submission_group_id
+        ON a."recordType" = s.record_type AND a."submissionGroupId" = s.submission_group_id
       WHERE v.id IS NULL
         AND a.id IS NULL
       ORDER BY s.submission_date ASC

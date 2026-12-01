@@ -60,7 +60,7 @@ async function runDailyVerificationSummary(prisma) {
   }
 
   const unionSql = UNION_TABLES.map(
-    ({ table, type }) => `SELECT '${type}' AS record_type, submission_group_id, submission_date FROM ${table} WHERE submission_group_id IS NOT NULL`,
+    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date FROM ${table} WHERE "submissionGroupId" IS NOT NULL`,
   ).join('\nUNION ALL\n');
 
   // All unverified groups (no age filter — full picture)
@@ -72,7 +72,7 @@ async function runDailyVerificationSummary(prisma) {
       GROUP BY record_type, submission_group_id
     ) s
     LEFT JOIN submissions_group_verification v
-      ON v.record_type = s.record_type AND v.submission_group_id = s.submission_group_id
+      ON v."recordType" = s.record_type AND v."submissionGroupId" = s.submission_group_id
     WHERE v.id IS NULL
     ORDER BY s.submission_date ASC
   `);
