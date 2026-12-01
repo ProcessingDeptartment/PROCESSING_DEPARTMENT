@@ -459,6 +459,20 @@ function mount(app, prisma) {
     } catch (e) { console.error('PATCH nc failed', e); res.status(500).json({ ok: false }); }
   });
 
+  // POST /api/nc/:id/resend-alert — re-fire the creation alert email for an existing NC (admin only).
+  app.post('/api/nc/:id/resend-alert', async (req, res) => {
+    const role = req.get('x-role') || '';
+    if (!NC_DELETE_ROLES.includes(role)) return res.status(403).json({ error: 'Admin access required.' });
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.status(400).json({ ok: false, error: 'bad id' });
+    try {
+      const nc = await T.findUnique({ where: { id } });
+      if (!nc) return res.status(404).json({ ok: false, error: 'not found' });
+      await sendNCAlert(nc);
+      res.json({ ok: true, ncRef: nc.ncRef });
+    } catch (e) { console.error('resend-alert failed', e); res.status(500).json({ ok: false, error: e.message }); }
+  });
+
   // DELETE /api/nc/:id — hard-delete a single NC record (admin only).
   app.delete('/api/nc/:id', async (req, res) => {
     const role = req.get('x-role') || '';
