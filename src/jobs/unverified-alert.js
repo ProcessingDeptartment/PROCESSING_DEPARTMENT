@@ -38,21 +38,19 @@ async function runUnverifiedAlert(prisma) {
   const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000);
 
   const unionSql = UNION_TABLES.map(
-    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date, id AS submission_id FROM ${table} WHERE "submissionGroupId" IS NOT NULL`,
+    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date FROM ${table} WHERE "submissionGroupId" IS NOT NULL AND ("rawJson"::json->>'verification') IS NULL`,
   ).join('\nUNION ALL\n');
 
   try {
     // Find overdue groups with at least one unverified submission, not yet alerted.
     const rows = await prisma.$queryRawUnsafe(`
-      SELECT s.record_type, s.submission_group_id, MIN(s.submission_date) AS submission_date
-      FROM (${unionSql}) s
-      LEFT JOIN "VerificationEventEntry" vee ON vee."submissionId" = s.submission_id
-      LEFT JOIN unverified_alert_log a ON a."recordType" = s.record_type AND a."submissionGroupId" = s.submission_group_id
-      WHERE vee."submissionId" IS NULL
-        AND s.submission_date < $1
+      SELECT u.record_type, u.submission_group_id, MIN(u.submission_date) AS submission_date
+      FROM (${unionSql}) u
+      LEFT JOIN unverified_alert_log a ON a."recordType" = u.record_type AND a."submissionGroupId" = u.submission_group_id
+      WHERE u.submission_date < $1
         AND a.id IS NULL
-      GROUP BY s.record_type, s.submission_group_id
-      ORDER BY MIN(s.submission_date) ASC
+      GROUP BY u.record_type, u.submission_group_id
+      ORDER BY MIN(u.submission_date) ASC
     `, cutoff);
 
     if (!rows.length) {

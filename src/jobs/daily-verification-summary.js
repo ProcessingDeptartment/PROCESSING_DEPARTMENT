@@ -60,18 +60,17 @@ async function runDailyVerificationSummary(prisma) {
     return { skipped: true };
   }
 
+  // Each sub_* table: unverified rows are those where rawJson has no .verification key
   const unionSql = UNION_TABLES.map(
-    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date, id AS submission_id FROM ${table} WHERE "submissionGroupId" IS NOT NULL`,
+    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date FROM ${table} WHERE "submissionGroupId" IS NOT NULL AND ("rawJson"::json->>'verification') IS NULL`,
   ).join('\nUNION ALL\n');
 
-  // Groups with at least one submission not yet in VerificationEventEntry
+  // Distinct groups that still have at least one unverified submission
   const rows = await prisma.$queryRawUnsafe(`
-    SELECT s.record_type, s.submission_group_id, MIN(s.submission_date) AS submission_date
-    FROM (${unionSql}) s
-    LEFT JOIN "VerificationEventEntry" vee ON vee."submissionId" = s.submission_id
-    WHERE vee."submissionId" IS NULL
-    GROUP BY s.record_type, s.submission_group_id
-    ORDER BY MIN(s.submission_date) ASC
+    SELECT record_type, submission_group_id, MIN(submission_date) AS submission_date
+    FROM (${unionSql}) all_unverified
+    GROUP BY record_type, submission_group_id
+    ORDER BY MIN(submission_date) ASC
   `);
 
   const today = new Date().toLocaleDateString('en-ZA', { timeZone: 'Africa/Johannesburg', dateStyle: 'long' });
