@@ -60,25 +60,24 @@ function sendResendEmail({ from, to, subject, text, html }) {
 async function sendNCAlert(nc) {
   const to = (process.env.NC_EMAIL_RECIPIENTS || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (!to.length) { console.warn(`NC alert for ${nc.ncRef} skipped: NC_EMAIL_RECIPIENTS not set`); return; }
-  const link = `${SITE_URL}/pages/nc-log.html`;
   const rows = [
-    ['NC Reference', nc.ncRef], ['Record', nc.recordRef || '—'], ['Job number', nc.jobNumber || '—'], ['Date/Time', fmtDate(nc.raisedAt)],
-    ['Raised by', nc.raisedBy], ['Category', nc.category], ['CAR required', nc.carRequired ? 'YES — a CAR must be raised' : 'No'],
+    ['Category',     nc.category],
+    ['Description',  nc.description],
+    ['Job number',   nc.jobNumber || '—'],
+    ['Date/Time',    fmtDate(nc.raisedAt)],
+    ['CAR required', nc.carRequired ? 'YES — a CAR must be raised' : 'No'],
+    ['Raised by',    nc.raisedBy],
   ];
-  const ca = nc.correctiveAction || '(none yet — update the NC log when resolved)';
-  const text = 'Non-Conformance raised on Dry Monitoring record.\n\n'
-    + rows.map(([k, v]) => `${(k + ':').padEnd(14)} ${v}`).join('\n')
-    + `\nDescription:\n  ${nc.description}\n\nCorrective action logged:\n  ${ca}\n\n`
-    + `View the NC log: ${link}\n\n---\nAbagold Processing Facility — Automated Alert\n`;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const html = '<p>Non-Conformance raised.</p><table cellpadding="3">'
-    + rows.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join('')
-    + `</table><p><b>Description:</b><br>${esc(nc.description)}</p>`
-    + `<p><b>Corrective action logged:</b><br>${esc(ca)}</p>`
-    + `<p><a href="${link}">View the NC log</a></p><hr><p style="color:#666">Abagold Processing Facility — Automated Alert</p>`;
+  const text = rows.map(([k, v]) => `${(k + ':').padEnd(14)} ${v}`).join('\n')
+    + `\n\n---\nAbagold Processing Facility — Automated Alert\n`;
+  const html = '<table cellpadding="4" style="font-family:sans-serif;font-size:14px">'
+    + rows.map(([k, v]) => `<tr><td style="color:#555;white-space:nowrap"><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join('')
+    + '</table><hr><p style="color:#999;font-size:12px">Abagold Processing Facility — Automated Alert</p>';
+  const descSnippet = (nc.description || '').slice(0, 60);
   const info = await sendResendEmail({
     from: process.env.NC_EMAIL_FROM || 'onboarding@resend.dev', to,
-    subject: `NC Raised${nc.carRequired ? ' (CAR REQUIRED)' : ''} - ${nc.recordRef || 'record'} [Job: ${nc.jobNumber || '-'}] - ${nc.ncRef}`,
+    subject: `NC Raised: ${descSnippet} — ${nc.ncRef}`,
     text, html,
   });
   console.log(`[nc-alert] Sent ${nc.ncRef} → ${to.join(', ')} id=${info.id}`);
