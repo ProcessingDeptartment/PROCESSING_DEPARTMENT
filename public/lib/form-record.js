@@ -3695,7 +3695,7 @@
                 if (!baseInp || String(baseInp.value).trim()) return;
                 const defs = baseColDef && baseColDef.defaults;
                 const defVal = defs && defs[grade] != null ? defs[grade] : 0;
-                baseInp.value = String(prevBinNo != null ? prevBinNo : defVal);
+                baseInp.value = String(Math.max(prevBinNo || 0, defVal));
                 anySet = true;
               } else {
                 const inp = el(fid(i, fg.seqColumn));
