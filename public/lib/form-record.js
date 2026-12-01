@@ -2910,6 +2910,7 @@
               if (String(r[cp.match] || '').trim().toUpperCase() === key.toUpperCase()
                 && sumNumList(r[cp.column]) !== null) {
                 setCarry(inp, r[cp.column], `From row ${j + 1} of this job`);
+                if (roster.columns.some(x => x.deriveBoxSeq && x.deriveBoxSeq.base === c.key)) renderRosterDerived();
                 return;
               }
             }
@@ -2932,8 +2933,10 @@
                   setCarry(inp, found.value, `Last final weight — job ${found.jobNumber || '?'}`
                     + (found.date ? ` (${fmtDDMMYYYY(found.date)})` : '')
                     + (found.status === 'draft' ? ', still a draft' : ''));
+                  if (c.deriveBoxSeq || roster.columns.some(x => x.deriveBoxSeq && x.deriveBoxSeq.base === c.key)) renderRosterDerived();
                 } else if (cp.defaults && cp.defaults[key] != null) {
                   setCarry(inp, cp.defaults[key], 'Default tare weight');
+                  if (c.deriveBoxSeq || roster.columns.some(x => x.deriveBoxSeq && x.deriveBoxSeq.base === c.key)) renderRosterDerived();
                 } else {
                   setCarryHint(inp, 'No earlier weight for this bin — weigh it and enter the start weight');
                 }
