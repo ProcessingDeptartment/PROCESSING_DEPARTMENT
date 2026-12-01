@@ -189,16 +189,19 @@ async function main() {
     for (const [m, rows] of byMonth) fs.appendFileSync(path.join(tDir, m + '.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
     const st = histState[t] || { lastId: 0, recent: [] };
     const ids = [...st.recent, ...fresh.map((r) => r.id)];
-    histState[t] = { lastId: Math.max(st.lastId, ...fresh.map((r) => r.id)), recent: ids.slice(-2000) };
+    histState[t] = { lastId: Math.max(st.lastId, ...fresh.map((r) => r.id)), recent: ids.slice(-2000), deletedSeen: st.deletedSeen || 0 };
     let saved = 0;
     for (const f of fs.readdirSync(tDir).filter((f) => f.endsWith('.jsonl'))) {
       const buf = fs.readFileSync(path.join(tDir, f));
       for (let i = 0; i < buf.length; i++) if (buf[i] === 10) saved++;
     }
     // Fewer rows on file than in the database = rows missing from the backup (a failure). More = rows deleted from
-    // the database after they were backed up: kept here on purpose (that is what the history is for), just noted.
+    // the database after they were backed up: kept here on purpose (that is what the history is for), noted once --
+    // the count already reported is remembered in state.json, so only newly deleted rows are noted again.
+    const extra = Math.max(0, saved - dbCount);
     if (saved < dbCount) histBad.push(`${t} (files ${saved}, database ${dbCount})`);
-    else if (saved > dbCount) histNote.push(`${t}: ${saved - dbCount} row(s) kept in the backup that are no longer in the database`);
+    else if (extra > histState[t].deletedSeen) histNote.push(`${t}: ${extra - histState[t].deletedSeen} more row(s) deleted from the database since the last backup (kept in the backup)`);
+    histState[t].deletedSeen = extra;
     counts[t] = dbCount;
     historyOut[t] = { dir: 'history/' + t, rows: dbCount, lastId: histState[t].lastId, addedThisRun: fresh.length };
   }
