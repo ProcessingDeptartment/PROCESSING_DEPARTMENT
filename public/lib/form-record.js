@@ -630,7 +630,8 @@
         const parts = splitJobNo(v);
         const prefixes = ['', ...(field.prefixes || (window.Lookups ? window.Lookups.get('jobPrefixes') : []))];
         const validate = field.validate !== false;
-        return `<span class="fr-jobnumber" data-jobnumber-for="${id}" data-validate="${validate}">
+        const pfAttr = field.prefixFill ? ` data-prefix-fill="${esc(JSON.stringify(field.prefixFill))}"` : '';
+        return `<span class="fr-jobnumber" data-jobnumber-for="${id}" data-validate="${validate}"${pfAttr}>
             <select class="fr-jn-prefix">${prefixes.map(p => `<option value="${esc(p)}" ${p === parts.prefix ? 'selected' : ''}>${p || '—'}</option>`).join('')}</select>
             <input type="text" class="fr-jn-digits" inputmode="numeric" placeholder="Digits" value="${esc(parts.digits)}">
             <input type="hidden" id="${id}" value="${esc(v)}">
@@ -1143,7 +1144,19 @@
           }
           hidden.dispatchEvent(new Event('input', { bubbles: true }));
         }
-        prefixSel.addEventListener('change', sync);
+        const prefixFill = (() => { try { return group.dataset.prefixFill ? JSON.parse(group.dataset.prefixFill) : null; } catch (e) { return null; } })();
+        prefixSel.addEventListener('change', () => {
+          sync();
+          if (prefixFill && prefixFill.target && prefixFill.map) {
+            const targetEl = container.querySelector('#fr_f_' + prefixFill.target);
+            if (targetEl && (targetEl.dataset.prefixFilled === '1' || !targetEl.value)) {
+              const mapped = prefixFill.map[prefixSel.value] || '';
+              targetEl.value = mapped;
+              targetEl.dataset.prefixFilled = mapped ? '1' : '0';
+              targetEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
+        });
         digitsInp.addEventListener('input', sync);
         // A saved value the dropdown cannot represent (an unknown prefix) must not be blanked just
         // by opening the record: sync() rebuilds the hidden value from the dropdown + digits, which
