@@ -3664,7 +3664,7 @@
       draw();
       loadGroupSums();
       loadJobWeights();
-      if (fgNew && fg.seqColumn) loadFixedGroupSeq();
+      if (fg && fg.seqColumn) loadFixedGroupSeq();
 
       function loadFixedGroupSeq() {
         const seqColDef = roster.columns.find(c => c.key === fg.seqColumn);
@@ -3692,7 +3692,7 @@
               if (baseKey) {
                 // deriveBoxSeq: seed startBinNo so binNo = startBinNo + 1 + boxes
                 const baseInp = el(fid(i, baseKey));
-                if (!baseInp || String(baseInp.value).trim()) return;
+                if (!baseInp) return;
                 const defs = baseColDef && baseColDef.defaults;
                 const defVal = defs && defs[grade] != null ? defs[grade] : 0;
                 baseInp.value = String(Math.max(prevBinNo || 0, defVal));
