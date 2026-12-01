@@ -2329,14 +2329,18 @@
           const binEditable = binCol && binCol.deriveEditable;
           // deriveEditable: chip shows derived code by default; "Edit" reveals the input (deliberate override).
           // Reset button restores the derived value and returns to chip view.
+          const gradeLabel = fg && fg.column ? esc(String(row[fg.column] || '')) : '';
+          const chipInner = gradeLabel
+            ? `${gradeLabel}${code ? `<small class="fr-bin-coderef"> ${esc(code)}</small>` : ''}`
+            : esc(code);
           const binCodeCell = binEditable
             ? `<span class="fr-bin-codecell fr-bin-codecell-edit">
-                <span class="fr-bin-code" data-bin-codechip>${esc(code)}</span>
+                <span class="fr-bin-code" data-bin-codechip>${chipInner}</span>
                 <button type="button" class="fr-bin-editbtn no-print" data-bin-code-edit aria-label="Edit bin code">Edit</button>
                 <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}
                   <button type="button" class="fr-bin-resetbtn no-print" data-bin-code-reset aria-label="Reset bin code">Reset</button></span>
               </span>`
-            : `<span class="fr-bin-codecell"><span class="fr-bin-code" data-bin-codechip>${esc(code)}</span>
+            : `<span class="fr-bin-codecell"><span class="fr-bin-code" data-bin-codechip>${chipInner}</span>
               <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span></span>`;
           return `<div class="fr-roster-row fr-bin-row" data-roster-row="${idx}" data-state="todo">
             ${hid(fg.column)}${fg.seqColumn ? hid(fg.seqColumn) : ''}
@@ -2578,6 +2582,7 @@
       // log), no add/remove. { column, seqColumn, sources, dateField } -- a new record takes each
       // group's current number (seqColumn) from the latest earlier record; "New bin" counts it up.
       const fg = roster.fixedGroups;
+      const bgp = fg && fg.bGradePrefix;
       const fgCol = fg && roster.columns.find(c => c.key === fg.column);
       const fgNew = !!fgCol && !rows.length;
       if (fgNew) (fgCol.options || []).forEach(o => rows.push({ [fg.column]: o }));
@@ -3678,17 +3683,22 @@
           const r = readRow(Number(tr.dataset.rosterRow));
           const chip = tr.querySelector('[data-bin-codechip]');
           const binColDef = roster.binIdColumn ? (roster.columns || []).find(c => c.key === roster.binIdColumn) : null;
+          const _grade = fg.column ? String(r[fg.column] || '') : '';
+          const _code = roster.binIdColumn ? String(r[roster.binIdColumn] || '') : '';
+          const _chipHtml = _grade
+            ? `${_grade}${_code ? `<small class="fr-bin-coderef"> ${_code}</small>` : ''}`
+            : _code;
           if (binColDef && binColDef.deriveEditable) {
             // Only update chip when in chip-view mode (edit span is hidden); never stomp a manual edit in progress.
             const inputSpan = roster.binIdColumn ? tr.querySelector(`[data-col="${CSS.escape(roster.binIdColumn)}"]`) : null;
             const inEditMode = inputSpan && !inputSpan.hidden;
             if (!inEditMode) {
-              if (chip) chip.textContent = roster.binIdColumn ? String(r[roster.binIdColumn] || '') : '';
+              if (chip) chip.innerHTML = _chipHtml;
               const binInp = inputSpan && inputSpan.querySelector('input');
-              if (binInp && !String(binInp.value).trim()) binInp.value = String(r[roster.binIdColumn] || '');
+              if (binInp && !String(binInp.value).trim()) binInp.value = _code;
             }
           } else {
-            if (chip) chip.textContent = roster.binIdColumn ? String(r[roster.binIdColumn] || '') : '';
+            if (chip) chip.innerHTML = _chipHtml;
           }
           const n = nBoxes(r.fullBoxWeight).length;
           const kg = sumNumList(r.fullBoxWeight);

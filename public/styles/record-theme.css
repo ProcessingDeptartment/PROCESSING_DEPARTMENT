@@ -1180,7 +1180,8 @@ body.rt-tablet .rt-content .pk-field.is-verified input { background: var(--rt-wh
 .rt-content .fr-bin-row[data-state="done"] { border-left-color: #2e7d32; background: #f3faf3; }
 .rt-content .fr-bin-thead { background: #f4f1e8; border-left-color: #f4f1e8; font-size: var(--fs-hint); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #666; }
 .rt-content .fr-bin-grade { font-size: var(--fs-value); font-weight: 700; }
-.rt-content .fr-bin-code { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-height: 48px; font: inherit; font-size: var(--fs-value); font-weight: 700; background: #f4f1e8; border: 1px solid #d9cfb4; border-radius: 8px; padding: 2px 4px; }
+.rt-content .fr-bin-code { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-height: 48px; font: inherit; font-size: var(--fs-value); font-weight: 700; background: #f4f1e8; border: 1px solid #d9cfb4; border-radius: 8px; padding: 2px 4px; }
+.rt-content .fr-bin-coderef { font-size: var(--fs-hint); font-weight: 400; color: #888; margin-top: 1px; }
 .rt-content .fr-bin-row input[type=number], .rt-content .fr-bin-row input[type=text] { width: 100%; box-sizing: border-box; min-height: 48px; font-size: var(--fs-value); padding: 4px 8px; }
 .rt-content .fr-bin-row input:disabled { background: #ececec; color: #999; }
 .rt-content .fr-bin-row .fr-carry-hint { display: none; }
