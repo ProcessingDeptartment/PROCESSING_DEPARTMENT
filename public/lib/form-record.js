@@ -120,7 +120,7 @@
   .fr-sheet table.fr-table th,.fr-sheet table.fr-table td{ border:1px solid #000; padding:3px 5px; font-size:10px; }
   .fr-sheet table.fr-table thead{ display:table-header-group; }
   .fr-sheet table.fr-table tr{ page-break-inside:avoid; }
-  .fr-sheet tr.fr-monthlog-dh td{ padding:0 !important; border:none !important; }
+  .fr-sheet tr.fr-monthlog-dh > td{ padding:0 !important; border:none !important; }
   .fr-sheet th.fr-monthlog-title{ font-size:13px; text-align:center; text-transform:none; letter-spacing:0; color:#000; background:#fff; padding:6px; }
   .fr-sheet th.fr-monthlog-title small{ display:block; font-weight:400; font-size:10px; margin-top:2px; }
   .fr-empty{ padding:18px; text-align:center; color:#8a939b; }

@@ -380,7 +380,7 @@
   .ml-daylog-table{ overflow-x:auto; margin-bottom:6px; }
   .ml-daylog-table td.ml-daylog-text{ white-space:pre-wrap; min-width:140px; }
   /* monthly log PDF */
-  .ml-sheet tr.ml-monthlog-dh td{ padding:0 !important; border:none !important; }
+  .ml-sheet tr.ml-monthlog-dh > td{ padding:0 !important; border:none !important; }
   .ml-sheet th.ml-monthlog-title{ font-size:13px; text-align:center; text-transform:none; letter-spacing:0; color:#000; background:#fff; padding:6px; }
   .ml-sheet th.ml-monthlog-title small{ display:block; font-weight:400; font-size:10px; margin-top:2px; }
   /* repeating rows (config.repeatingRows) */
