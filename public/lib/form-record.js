@@ -2337,8 +2337,6 @@
           const binEditable = binCol && binCol.deriveEditable;
           // deriveEditable: chip shows derived code by default; "Edit" reveals the input (deliberate override).
           // Reset button restores the derived value and returns to chip view.
-          const isBGradeManual = fg.bGradeManualSeq && fg.bGradePrefix && String(row[fg.column] || '').startsWith(fg.bGradePrefix);
-          const seqOrHid = fg.seqColumn ? (isBGradeManual ? `<input class="fr-input fr-bin-seqno no-print" type="number" inputmode="decimal" id="${ns}_roster_${idx}_${esc(fg.seqColumn)}" value="${esc(row[fg.seqColumn] == null ? '' : row[fg.seqColumn])}" min="1" max="999" placeholder="#">` : hid(fg.seqColumn)) : '';
           const gradeLabel = fg && fg.column ? esc(String(row[fg.column] || '')) : '';
           const chipInner = gradeLabel
             ? `${gradeLabel}${code ? `<small class="fr-bin-coderef"> ${esc(code)}</small>` : ''}`
@@ -2351,9 +2349,9 @@
                   <button type="button" class="fr-bin-resetbtn no-print" data-bin-code-reset aria-label="Reset bin code">Reset</button></span>
               </span>`
             : `<span class="fr-bin-codecell"><span class="fr-bin-code" data-bin-codechip>${chipInner}</span>
-              <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span>${seqOrHid}</span>`;
+              <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span></span>`;
           return `<div class="fr-roster-row fr-bin-row" data-roster-row="${idx}" data-state="todo">
-            ${hid(fg.column)}${roster.columns.filter(c => c.hidden && c.key !== fg.column && c.key !== fg.seqColumn).map(c => hid(c.key)).join('')}
+            ${hid(fg.column)}${fg.seqColumn ? hid(fg.seqColumn) : ''}${roster.columns.filter(c => c.hidden && c.key !== fg.column && c.key !== fg.seqColumn).map(c => hid(c.key)).join('')}
             ${binCodeCell}
             <span class="fr-bin-cell" data-col="binWeightStart">${inp('binWeightStart')}</span>
             <span class="fr-bin-cell fr-bin-tick" data-col="startConfirmed">${inp('startConfirmed')}</span>
@@ -2853,10 +2851,7 @@
               const val = cell[g.sum];
               inp.value = (val == null || val === '') ? '' : String(val);
             } else {
-              const fg_ = roster.fixedGroups;
-              const bgManual = c.deriveBoxSeq && fg_ && fg_.bGradeManualSeq && fg_.bGradePrefix && fg_.column
-                && String(cur[fg_.column] || '').startsWith(fg_.bGradePrefix);
-              if (c.deriveEditable || bgManual) {
+              if (c.deriveEditable) {
                 if (!String(inp.value).trim()) inp.value = computeRowDerived(c, cur);
               } else {
                 inp.value = computeRowDerived(c, cur);
@@ -4765,9 +4760,7 @@
             rosterCols.forEach((c) => {
               if (c.type === 'batchseq') r[c.key] = formatBatchSeq(batchSeqDate, idx);
               else if ((c.type === 'derived' || c.deriveJoin || c.deriveDuration || c.deriveBoxSeq) && !c.deriveGroupSum) {
-                const bgManual = c.deriveBoxSeq && fg_ && fg_.bGradeManualSeq && fg_.bGradePrefix && fg_.column
-                  && String(r[fg_.column] || '').startsWith(fg_.bGradePrefix);
-                if (c.deriveEditable || bgManual) { if (!String(r[c.key] || '').trim()) r[c.key] = computeRowDerived(c, r); }
+                if (c.deriveEditable) { if (!String(r[c.key] || '').trim()) r[c.key] = computeRowDerived(c, r); }
                 else r[c.key] = computeRowDerived(c, r);
               }
             });
