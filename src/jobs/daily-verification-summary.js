@@ -1,24 +1,12 @@
 // src/jobs/daily-verification-summary.js
-// Daily 5pm summary: all submission groups still awaiting verification, grouped by record type.
+// Daily 5pm summary: every entry still awaiting verification (same list as pages/awaiting-verification.html), per record type.
 // Called via POST /api/verification/daily-summary (Bearer API_KEY auth).
 // Sends via Resend HTTP API; uses NC_EMAIL_RECIPIENTS env var.
 const https = require('https');
 
-const UNION_TABLES = [
-  { table: 'sub_abalone_receiving',                 type: 'abalone-receiving' },
-  { table: 'sub_drying_process',                    type: 'drying-process' },
-  { table: 'sub_dry_cooking',                       type: 'dry-cooking' },
-  { table: 'sub_dry_monitoring',                    type: 'dry-monitoring' },
-  { table: 'sub_dried_abalone_transfer',            type: 'dried-abalone-transfer' },
-  { table: 'sub_grading_production_log_cultivated', type: 'grading-production-log-cultivated' },
-  { table: 'sub_salting_oosw',                      type: 'salting-oosw' },
-];
+const { scanAwaiting } = require('./awaiting-scan');
 
-function toReadable(recordType) {
-  return recordType
-    ? recordType.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-    : 'Unknown Record';
-}
+const SITE_URL = (process.env.SITE_URL || 'https://processing-department.onrender.com').replace(/\/$/, '');
 
 function fmtDate(d) {
   return d
@@ -60,61 +48,44 @@ async function runDailyVerificationSummary(prisma) {
     return { skipped: true };
   }
 
-  // Each sub_* table: unverified rows are those where rawJson has no .verification key
-  const unionSql = UNION_TABLES.map(
-    ({ table, type }) => `SELECT '${type}' AS record_type, "submissionGroupId" AS submission_group_id, "submissionDate" AS submission_date FROM ${table} WHERE "submissionGroupId" IS NOT NULL AND ("rawJson"::json->>'verification') IS NULL`,
-  ).join('\nUNION ALL\n');
-
-  // Distinct groups that still have at least one unverified submission
-  const rows = await prisma.$queryRawUnsafe(`
-    SELECT record_type, submission_group_id, MIN(submission_date) AS submission_date
-    FROM (${unionSql}) all_unverified
-    GROUP BY record_type, submission_group_id
-    ORDER BY MIN(submission_date) ASC
-  `);
+  // Same source and rule as the Awaiting Verification page: every record type, every entry.
+  const groups = await scanAwaiting(prisma);
+  const total = groups.reduce((n, g) => n + g.count, 0);
 
   const today = new Date().toLocaleDateString('en-ZA', { timeZone: 'Africa/Johannesburg', dateStyle: 'long' });
+  const from = process.env.NC_EMAIL_FROM || 'onboarding@resend.dev';
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  if (!rows.length) {
-    // Send a "all clear" email
+  if (!total) {
     const subject = `Verification Summary — ${today} — All clear`;
     const text = `No records are awaiting verification as of ${today}.\n\n---\nAbagold Processing Facility — Automated Alert`;
     const html = `<p style="font-family:sans-serif;font-size:14px">No records are awaiting verification as of <b>${today}</b>. ✓</p><hr><p style="color:#999;font-size:12px">Abagold Processing Facility — Automated Alert</p>`;
-    const info = await sendResendEmail({ from: process.env.NC_EMAIL_FROM || 'onboarding@resend.dev', to, subject, text, html });
+    const info = await sendResendEmail({ from, to, subject, text, html });
     console.log(`[daily-summary] All-clear sent id=${info.id}`);
     return { sent: 0, allClear: true };
   }
 
-  // Group by record type
-  const byType = new Map();
-  for (const row of rows) {
-    if (!byType.has(row.record_type)) byType.set(row.record_type, []);
-    byType.get(row.record_type).push(row);
-  }
+  const tableRows = groups.map((g) => ({
+    label: g.docNo ? `${g.docNo} — ${g.name}` : g.name,
+    count: g.count,
+    oldest: fmtDate(g.oldest),
+    hoursOld: g.oldest ? Math.floor((Date.now() - g.oldest.getTime()) / 3600000) : '?',
+  }));
 
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-  // Build table rows
-  const tableRows = [...byType.entries()].map(([type, groups]) => {
-    const oldest = groups[0]; // already sorted ASC
-    const hoursOld = oldest.submission_date
-      ? Math.floor((Date.now() - new Date(oldest.submission_date).getTime()) / 3600000)
-      : '?';
-    return { label: toReadable(type), count: groups.length, oldest: fmtDate(oldest.submission_date), hoursOld };
-  });
-
-  const textLines = tableRows.map(r => `${r.label.padEnd(32)} ${String(r.count).padStart(3)} group(s)   oldest: ${r.oldest} (${r.hoursOld}h)`);
+  const textLines = tableRows.map((r) => `${r.label.padEnd(48)} ${String(r.count).padStart(4)} entr${r.count === 1 ? 'y  ' : 'ies'}   oldest: ${r.oldest} (${r.hoursOld}h)`);
   const text = [
     `Verification Summary — ${today}`,
-    `Total awaiting: ${rows.length} group(s)`,
+    `Total awaiting: ${total} entr${total === 1 ? 'y' : 'ies'} across ${groups.length} record(s)`,
     '',
     ...textLines,
+    '',
+    `View: ${SITE_URL}/pages/awaiting-verification.html`,
     '',
     '---',
     'Abagold Processing Facility — Automated Alert',
   ].join('\n');
 
-  const htmlRows = tableRows.map(r =>
+  const htmlRows = tableRows.map((r) =>
     `<tr><td style="padding:4px 12px 4px 4px;color:#333">${esc(r.label)}</td>` +
     `<td style="padding:4px 12px 4px 4px;text-align:right"><b>${r.count}</b></td>` +
     `<td style="padding:4px 4px 4px 12px;color:#777">${esc(r.oldest)}</td>` +
@@ -124,26 +95,27 @@ async function runDailyVerificationSummary(prisma) {
   const html = `
 <div style="font-family:sans-serif;font-size:14px">
   <p><b>Verification Summary — ${esc(today)}</b><br>
-  <span style="color:#555">Total awaiting verification: <b>${rows.length}</b> group(s)</span></p>
+  <span style="color:#555">Total awaiting verification: <b>${total}</b> entr${total === 1 ? 'y' : 'ies'} across <b>${groups.length}</b> record(s)</span></p>
   <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:8px">
     <thead>
       <tr style="background:#f5f5f5">
         <th style="padding:6px 12px 6px 4px;text-align:left;font-size:12px;color:#888">Record</th>
-        <th style="padding:6px 12px 6px 4px;text-align:right;font-size:12px;color:#888">Groups</th>
+        <th style="padding:6px 12px 6px 4px;text-align:right;font-size:12px;color:#888">Entries</th>
         <th style="padding:6px 4px;text-align:left;font-size:12px;color:#888">Oldest</th>
         <th style="padding:6px 4px;text-align:left;font-size:12px;color:#888">Age</th>
       </tr>
     </thead>
     <tbody>${htmlRows}</tbody>
   </table>
+  <p><a href="${SITE_URL}/pages/awaiting-verification.html">Open Awaiting Verification</a></p>
 </div>
 <hr>
 <p style="color:#999;font-size:12px">Abagold Processing Facility — Automated Alert</p>`;
 
-  const subject = `Verification Summary — ${today} — ${rows.length} awaiting`;
-  const info = await sendResendEmail({ from: process.env.NC_EMAIL_FROM || 'onboarding@resend.dev', to, subject, text, html });
-  console.log(`[daily-summary] Sent id=${info.id} groups=${rows.length}`);
-  return { sent: rows.length };
+  const subject = `Verification Summary — ${today} — ${total} awaiting`;
+  const info = await sendResendEmail({ from, to, subject, text, html });
+  console.log(`[daily-summary] Sent id=${info.id} entries=${total} records=${groups.length}`);
+  return { sent: total, records: groups.length };
 }
 
 module.exports = { runDailyVerificationSummary };

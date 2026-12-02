@@ -80,7 +80,7 @@ Status:            Awaiting verification
 
 Please verify these records or contact the responsible supervisor.
 
-View verifications: ${SITE_URL}/pages/verification-preview.html
+View verifications: ${SITE_URL}/pages/awaiting-verification.html
 
 ---
 Abagold Processing Facility — Automated Alert
