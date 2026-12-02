@@ -2467,6 +2467,8 @@ model Sub_grading_production_log_cultivated {
   intakeDate               DateTime? @db.Date
   driedWeightReceived      Float?
   bGradeTotalWeight        Float?
+  bGradeBoxesMade          Float?
+  bGradeEndWeight          Float?
   actualDriedWeight        Float?
   dateIntoGradingRoom      DateTime? @db.Date
   gradingDate              DateTime? @db.Date
@@ -2538,6 +2540,8 @@ model Sub_grading_production_log_ranched {
   intakeDate               DateTime? @db.Date
   driedWeightReceived      Float?
   bGradeTotalWeight        Float?
+  bGradeBoxesMade          Float?
+  bGradeEndWeight          Float?
   actualDriedWeight        Float?
   dateIntoGradingRoom      DateTime? @db.Date
   gradingDate              DateTime? @db.Date
