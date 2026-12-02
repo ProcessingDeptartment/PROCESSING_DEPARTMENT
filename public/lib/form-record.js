@@ -1172,7 +1172,7 @@
         prefixSel.addEventListener('change', () => {
           sync();
           if (prefixFill && prefixFill.target && prefixFill.map) {
-            const targetEl = container.querySelector('#fr_f_' + prefixFill.target);
+            const targetEl = document.getElementById('fr_f_' + prefixFill.target);
             if (targetEl && (targetEl.dataset.prefixFilled === '1' || !targetEl.value)) {
               const mapped = prefixFill.map[prefixSel.value] || '';
               targetEl.value = mapped;
