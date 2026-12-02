@@ -3928,10 +3928,6 @@ function fallbackDl(canvas,filename){
 
   async function init(config) {
 
-    if (window.LoginUI) {
-      await window.LoginUI.ensureAuthenticated();
-    }
-
     injectStyleOnce();
 
     if (!config.entryFields && !config.customBody && config.recordKey) {

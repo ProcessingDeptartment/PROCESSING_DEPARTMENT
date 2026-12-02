@@ -1855,10 +1855,6 @@
 
   async function init(config) {
 
-    if (window.LoginUI) {
-      await window.LoginUI.ensureAuthenticated();
-    }
-
     injectStyleOnce();
 
     if (!config.sections && !config.fields && config.recordKey) {
