@@ -2351,7 +2351,7 @@
             : `<span class="fr-bin-codecell"><span class="fr-bin-code" data-bin-codechip>${chipInner}</span>
               <span data-col="${esc(roster.binIdColumn || '')}" hidden>${roster.binIdColumn ? inp(roster.binIdColumn) : ''}</span></span>`;
           return `<div class="fr-roster-row fr-bin-row" data-roster-row="${idx}" data-state="todo">
-            ${hid(fg.column)}${fg.seqColumn ? hid(fg.seqColumn) : ''}
+            ${hid(fg.column)}${fg.seqColumn ? hid(fg.seqColumn) : ''}${roster.columns.filter(c => c.hidden && c.key !== fg.column && c.key !== fg.seqColumn).map(c => hid(c.key)).join('')}
             ${binCodeCell}
             <span class="fr-bin-cell" data-col="binWeightStart">${inp('binWeightStart')}</span>
             <span class="fr-bin-cell fr-bin-tick" data-col="startConfirmed">${inp('startConfirmed')}</span>
