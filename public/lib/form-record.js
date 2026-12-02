@@ -654,7 +654,7 @@
         const parts = splitJobNo(v);
         const prefixes = ['', ...(field.prefixes || (window.Lookups ? window.Lookups.get('jobPrefixes') : []))];
         const validate = field.validate !== false;
-        const pfAttr = field.prefixFill ? ` data-prefix-fill="${esc(JSON.stringify(field.prefixFill))}"` : '';
+        const pfAttr = field.prefixFill ? ` data-prefix-fill='${JSON.stringify(field.prefixFill).replace(/'/g, '&#39;')}'` : '';
         return `<span class="fr-jobnumber" data-jobnumber-for="${id}" data-validate="${validate}"${pfAttr}>
             <select class="fr-jn-prefix">${prefixes.map(p => `<option value="${esc(p)}" ${p === parts.prefix ? 'selected' : ''}>${p || '—'}</option>`).join('')}</select>
             <input type="text" class="fr-jn-digits" inputmode="numeric" placeholder="Digits" value="${esc(parts.digits)}">
