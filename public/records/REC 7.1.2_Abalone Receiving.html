@@ -45,7 +45,7 @@
     listColumns: ['receivingDate', 'jobNo', 'toBeProcessedFor', 'intakeWeight'],
     sections: [
       { title: 'Job info', collapsible: true, summaryField: ['jobNo', 'receivedFrom', 'receivingDate'], fields: [
-        { key: 'jobNo', label: 'Job no.', type: 'jobnumber' },
+        { key: 'jobNo', label: 'Job no.', type: 'jobnumber', prefixFill: { target: 'toBeProcessedFor', map: { '3CP': 'Can', 'CPR': 'Can', '3DP': 'Dried', 'DPR': 'Dried' } } },
         { key: 'receivingDate', label: 'Receiving date', type: 'date', required: true },
         Lookups.field({ key: 'receivedFrom', label: 'Received from', list: 'farms' }),
 
