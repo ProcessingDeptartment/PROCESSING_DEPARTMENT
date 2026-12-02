@@ -4735,7 +4735,7 @@
           const reqConfirm = (roster.columns || []).filter(c => c.type === 'confirm' && c.required);
           if (!reqConfirm.length) return;
           const idx = rosterRowsByIndex[i].findIndex(r =>
-            (roster.columns || []).some(c => c.type !== 'confirm' && String(r[c.key] || '').trim() !== '')
+            (roster.columns || []).some(c => c.type !== 'confirm' && !c.hidden && String(r[c.key] || '').trim() !== '')
             && reqConfirm.some(c => r[c.key] !== 'Yes'));
           if (idx !== -1) unconfirmed = { roster, row: idx + 1, col: reqConfirm[0] };
         });
