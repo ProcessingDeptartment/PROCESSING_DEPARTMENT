@@ -1010,14 +1010,21 @@ window.addEventListener('resize', () => Chart.instances && Object.values(Chart.i
     return out;
   }
 
-  // smooth trend: rolling mean of the readings within 3.5 days either side of each reading
-  const TREND_HALF_WINDOW = 3.5 * DAY;
+  // Smooth trend: a bell-curve (Gaussian) weighted average. Each reading's neighbours count by
+  // exp(-d²/2σ²) of their distance d in time, so readings within a few days carry the most weight and
+  // distant ones fade out smoothly; readings more than 3σ away are ignored. σ is in days.
+  const TREND_SIGMA_DAYS = 3;
   function trendOf(pts) {
-    let lo = 0, hi = 0, sum = 0;
+    const sig = TREND_SIGMA_DAYS * DAY, reach = 3 * sig, k = 1 / (2 * sig * sig);
+    let lo = 0;
     return pts.map(p => {
-      while (hi < pts.length && pts[hi].x <= p.x + TREND_HALF_WINDOW) sum += pts[hi++].y;
-      while (pts[lo].x < p.x - TREND_HALF_WINDOW) sum -= pts[lo++].y;
-      return { x: p.x, y: sum / (hi - lo) };
+      while (pts[lo].x < p.x - reach) lo++;
+      let w = 0, sum = 0;
+      for (let j = lo; j < pts.length && pts[j].x <= p.x + reach; j++) {
+        const d = pts[j].x - p.x, wt = Math.exp(-d * d * k);
+        w += wt; sum += wt * pts[j].y;
+      }
+      return { x: p.x, y: sum / w };
     });
   }
 
@@ -1071,17 +1078,18 @@ window.addEventListener('resize', () => Chart.instances && Object.values(Chart.i
                          : withGaps(monthly(inRange).map(p => Object.assign(p, { oos: outOf(p.y, S.L) })), 40 * DAY);
       if (data.some(p => p.y != null)) anyPts = true;
       const ever = S.pts.some(p => p.y != null);
-      const bg = data.map(p => p.oos ? C.crit : (p.sus ? C.warn : color));
-      const rad = data.map(p => p.y == null ? 0 : p.oos || p.sus ? 4 : p.src === 'live' ? 3.5 : p.src === 'month' ? 3 : 1.6);
+      const fade = (c, a) => /^#[0-9a-f]{6}$/i.test(c) ? c + a : c;     // hex colour + alpha
+      const bg = data.map(p => fade(p.oos ? C.crit : (p.sus ? C.warn : color), daily ? (p.src === 'live' ? 'cc' : '59') : 'ff'));
+      const rad = data.map(p => p.y == null ? 0 : daily ? (p.src === 'live' ? 3 : p.oos || p.sus ? 2.2 : 1.8) : 3);
       datasets.push({
         label: label + (ever ? '' : ' — No entries yet'), data, unit,
         borderColor: color, backgroundColor: color, borderWidth: 2.2, tension: 0.35, showLine: !daily,
         spanGaps: false, pointRadius: rad, pointHoverRadius: rad.map(r => r + 2),
-        pointBackgroundColor: bg, pointBorderColor: bg,
+        pointBackgroundColor: bg, pointBorderColor: bg, pointBorderWidth: 0,
       });
       if (daily && data.length > 1) datasets.push({
         label: label + ' trend', isTrend: true, data: withGaps(trendOf(data), 7 * DAY),
-        borderColor: color, backgroundColor: 'transparent', borderWidth: 2.2, tension: 0.4, cubicInterpolationMode: 'monotone',
+        borderColor: color, backgroundColor: 'transparent', borderWidth: 2.4, tension: 0.4, cubicInterpolationMode: 'monotone',
         spanGaps: false, pointRadius: 0, pointHoverRadius: 0,
       });
       if (S.L) limitSets.push(S.L);
@@ -1156,7 +1164,7 @@ window.addEventListener('resize', () => Chart.instances && Object.values(Chart.i
       (cfg.series.some(([mid]) => MEASURES[mid].sus) ? '<span style="--kc:' + C.warn + '">suspect app entry</span>' : '') +
       (state.showSus && daily ? '<span class="tri" style="--kc:' + C.warn + '">suspect workbook reading</span>' : '') +
       (limitSets.length ? '<span class="dash" style="--kc:' + C.crit + '">limit</span>' : '') +
-      (daily ? '<span class="line" style="--kc:' + C.fg3 + '">trend (7-day average)</span><span style="--kc:' + C.fg3 + '">larger dots = app entries</span>' : '');
+      (daily ? '<span class="line" style="--kc:' + C.fg3 + '">trend (smoothed, bell-curve weighted)</span><span style="--kc:' + C.fg3 + '">larger dots = app entries</span>' : '');
   }
 
   function renderStats(cfg, start) {

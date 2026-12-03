@@ -11,7 +11,8 @@ extract_quality_trends.py). Decisions agreed with the user on 2026-12-03:
   - 2026 readings only, up to the day before the app records started (2026-12-01).
   - Suspect readings are left out (LHA or chiller above 25 C, pH below 2 or above 12).
   - Each entry is marked as verified on the paper record; no person's name is put on it.
-  - Chiller 2026 cell B6 reads 08.10.2026 between 07.01 and 09.01: filed under 2026-01-08.
+  - Chiller 2026 cell B6 reads 08.10.2026 between 07.01 and 09.01: filed under 2026-01-08
+    (extract_quality_trends.CELL_FIXES).
 
 The SQL is for the user to run in the Supabase SQL editor. It is idempotent: entry ids are
 fixed (import_<record>_<yyyymmdd>) and an id already in the record is skipped. New entries go
@@ -39,22 +40,6 @@ SUSPECT_TEMP = 25.0
 PH_OK = (2.0, 12.0)
 ACTOR, ROLE = 'Workbook import', 'SYSTEM'
 IMPORTED_AT = int(datetime.now(timezone.utc).timestamp() * 1000)
-
-
-class PatchedSheet:
-    """A worksheet with single cells overridden (row and column are 1-based)."""
-
-    def __init__(self, ws, fixes):
-        self.rows = [list(r) for r in ws.iter_rows(values_only=True)]
-        for (r, c), (expect, value) in fixes.items():
-            got = self.rows[r - 1][c - 1] if r - 1 < len(self.rows) else None
-            if xq.norm(got) == expect:
-                self.rows[r - 1][c - 1] = value
-            else:
-                print('  note: cell %s%d is %r, not %r; left as is' % (chr(64 + c), r, got, expect))
-
-    def iter_rows(self, values_only=True):
-        return iter(tuple(r) for r in self.rows)
 
 
 def num_text(v):
@@ -108,9 +93,8 @@ def build(wb):
     out['formrecord:lha-water-monitoring'] = ('lha-water-monitoring', lha)
 
     sheet = 'Chiller Monitoring 2026'
-    ws = PatchedSheet(wb[sheet], {(6, 2): ('08.10.2026', '08.01.2026')})
-    ch = []
-    for p in xq.parse_blocks(ws, {'Chiller 1 Temp': 'c1', 'Chiller 2 Temp': 'c2'}):
+    ch = []      # cell B6 (08.10.2026 -> 08.01.2026) is fixed by xq.CELL_FIXES
+    for p in xq.parse_blocks(wb[sheet], {'Chiller 1 Temp': 'c1', 'Chiller 2 Temp': 'c2'}):
         d = in_window(p)
         if not d:
             continue

@@ -120,8 +120,23 @@ def iso(d):
     return d.isoformat() if d else None
 
 
+# Single cells that are known typing slips, confirmed with the user. (sheet, row, column) are
+# 1-based as Excel shows them; a fix only applies while the cell still holds the expected text,
+# so correcting the workbook itself makes the entry here harmless.
+CELL_FIXES = {
+    # B6 reads 08.10.2026 between 07.01.2026 and 09.01.2026 (confirmed 2026-12-03)
+    ('Chiller Monitoring 2026', 6, 2): ('08.10.2026', '08.01.2026'),
+}
+
+
 def sheet_rows(ws):
-    return list(ws.iter_rows(values_only=True))
+    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    for (sheet, r, c), (expect, value) in CELL_FIXES.items():
+        if sheet != ws.title or r > len(rows) or c > len(rows[r - 1]):
+            continue
+        if norm(rows[r - 1][c - 1]) == expect:
+            rows[r - 1][c - 1] = value
+    return [tuple(r) for r in rows]
 
 
 def load(fname):
