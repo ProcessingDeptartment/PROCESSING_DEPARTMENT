@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Quality Trends — Abagold Processing</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -299,6 +300,26 @@ tr:hover td { background: var(--surf2); }
   margin: 18px 0 10px;
 }
 .sect-head:first-of-type { margin-top: 0; }
+
+/* ─── Monitoring trends ─── */
+.mt-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.seg button { background: none; border: none; border-right: 1px solid var(--border); padding: 6px 11px; font: inherit; font-size: 12px; color: var(--fg2); cursor: pointer; }
+.seg button:last-child { border-right: none; }
+.seg button.on { background: var(--accent-lt); color: var(--accent); font-weight: 600; }
+.mt-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg2); cursor: pointer; }
+.mt-ctl-label { font-size: 10.5px; color: var(--fg3); text-transform: uppercase; letter-spacing: .06em; margin-right: 6px; }
+.mt-chart { position: relative; height: 260px; }
+.mt-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--fg3); pointer-events: none; }
+.mt-stats { margin-bottom: 12px; }
+.mt-stats .stat { padding: 10px 12px; }
+.mt-stats .stat-value { font-size: 18px; }
+.mt-key { display: flex; flex-wrap: wrap; gap: 12px; font-size: 10.5px; color: var(--fg2); margin-top: 8px; }
+.mt-key span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 0; background: var(--kc); }
+.mt-key .dash::before { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--kc); background: none; vertical-align: 3px; }
+.mt-key .tri::before { width: 0; height: 0; border-radius: 0; background: none; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid var(--kc); }
+select.mt-sel { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--fg); }
+tr.mt-sus td { color: var(--fg2); }
 </style>
 
 <!-- ─── HEADER ─── -->
@@ -307,17 +328,17 @@ tr:hover td { background: var(--surf2); }
     <div class="logo">AP</div>
     <div>
       <h1>Quality Trends — Abagold Processing</h1>
-      <div class="header-sub">Can seam · Environmental · Temperature · Allergen &amp; EMP</div>
+      <div class="header-sub">Can seam · Environmental · Monitoring · Allergen &amp; EMP</div>
     </div>
   </div>
-  <div class="updated">Updated Oct 2026</div>
+  <div class="updated" id="dataBadge">Loading data…</div>
 </div>
 
 <!-- ─── TABS ─── -->
 <div class="tabs">
   <button class="tab active" onclick="switchTab('seam',this)">Can Seam Quality</button>
   <button class="tab" onclick="switchTab('env',this)">Env. Compliance</button>
-  <button class="tab" onclick="switchTab('temp',this)">Temperature (LHA)</button>
+  <button class="tab" onclick="switchTab('temp',this)">Monitoring Trends</button>
   <button class="tab" onclick="switchTab('emp',this)">Allergen &amp; EMP</button>
 </div>
 
@@ -487,47 +508,32 @@ tr:hover td { background: var(--surf2); }
   </div>
 </div>
 
-<!-- === PANEL 3: TEMPERATURE === -->
+<!-- === PANEL 3: MONITORING TRENDS (LHA, chillers, freezer, water) === -->
+<!-- Built by the monitoring-trends script below: workbook history from /data/quality-trends.json
+     plus live app entries (REC 7.8.9.1, REC 7.9.1, REC 7.8.9). Panel id stays "temp" for old links. -->
 <div class="panel" id="panel-temp">
-  <div class="stat-row">
-    <div class="stat">
-      <div class="stat-label">LHA Avg — Jan '25</div>
-      <div class="stat-value ok">16.1<span style="font-size:14px">°C</span></div>
-      <div class="stat-foot">Wet storage holding</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">LHA Avg — Aug '25</div>
-      <div class="stat-value ok">14.7<span style="font-size:14px">°C</span></div>
-      <div class="stat-foot">Coolest summer month</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">LHA Avg — Apr '26</div>
-      <div class="stat-value ok">16.0<span style="font-size:14px">°C</span></div>
-      <div class="stat-foot">Most recent clean data</div>
-    </div>
-    <div class="stat">
-      <div class="stat-label">Data Quality Issue</div>
-      <div class="stat-value bad">8 mo</div>
-      <div class="stat-foot">Humidity % mixed into temp field</div>
-    </div>
+  <div class="mt-controls">
+    <div><span class="mt-ctl-label">Range</span><div class="seg" id="mtRange">
+      <button data-v="30">30 days</button><button data-v="90" class="on">90 days</button><button data-v="365">12 months</button><button data-v="0">All</button>
+    </div></div>
+    <div><span class="mt-ctl-label">View</span><div class="seg" id="mtView">
+      <button data-v="daily" class="on">Daily readings</button><button data-v="monthly">Monthly average</button>
+    </div></div>
+    <label class="mt-check"><input type="checkbox" id="mtSuspect"> Show suspect readings</label>
   </div>
+  <div class="note" id="mtLiveNote" style="margin:0 0 14px">Loading live app entries…</div>
+  <div id="mtCharts"></div>
 
   <div class="card">
-    <div class="card-title">LHA (Live Holding Area) — Wet Storage Temperature</div>
-    <div class="card-sub">Monthly averages · °C · Jan 2025 – Apr 2026 · anomalous months excluded (see note)</div>
-    <div class="chart-wrap"><canvas id="tempChart" height="200"></canvas></div>
-    <div class="note alert-note" style="margin-top:10px">
-      <strong>Data issue detected:</strong> From Sep '25 through Feb '26 (and Mar '26), many daily readings are 30–57 — well above any plausible live abalone holding temperature. These appear to be <strong>relative humidity (%)</strong> readings entered into the temperature field. Affected months excluded from the chart. Recommend separating humidity into its own column in the source spreadsheet.
+    <div class="card-title">Monthly summary</div>
+    <div class="card-sub" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <span>Full record, newest month first · averages leave out suspect workbook readings</span>
+      <select class="mt-sel" id="mtTableMeasure" aria-label="Measure"></select>
     </div>
-  </div>
-
-  <div class="card">
-    <div class="card-title">Monthly Average Temperatures — Full Record</div>
-    <div class="card-sub">⚠ months flagged where most readings appear to be humidity values, not temperature</div>
     <div class="tbl-wrap">
       <table>
-        <thead><tr><th>Month</th><th class="num">Avg (°C)</th><th class="num">Min</th><th class="num">Max</th><th>Data quality</th></tr></thead>
-        <tbody id="tempTableBody"></tbody>
+        <thead><tr><th>Month</th><th class="num">Readings</th><th class="num">Average</th><th class="num">Min</th><th class="num">Max</th><th class="num">Out of limits</th><th class="num">Suspect</th></tr></thead>
+        <tbody id="mtTableBody"><tr><td colspan="7" style="color:var(--fg3)">Loading…</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -653,6 +659,8 @@ tr:hover td { background: var(--surf2); }
 </div><!-- /content -->
 
 <script src="/lib/page-nav.js?v=1"></script>
+<script src="/lib/data-store.js?v=5"></script>
+<script src="/lib/api-backend.js?v=19"></script>
 <script>
 // ── Chart defaults ──────────────────────────────────────────────────
 const cs = getComputedStyle(document.documentElement);
@@ -672,6 +680,7 @@ function switchTab(id, btn) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById('panel-' + id).classList.add('active');
+  window.dispatchEvent(new CustomEvent('qt-tab', { detail: id }));
 }
 
 // ── SEAM CHART ───────────────────────────────────────────────────────
@@ -797,63 +806,9 @@ function buildGrid(el, data, nMonths) {
 buildGrid(document.getElementById('cg2025'), data2025, 12);
 buildGrid(document.getElementById('cg2026'), data2026, 9);
 
-// ── TEMPERATURE CHART ────────────────────────────────────────────────
-const tempData = [
-  { m: "Jan '25", avg: 16.12, min: 11.9, max: 18.7, ok: true },
-  { m: "Feb '25", avg: 12.73, min: 10.3, max: 15.0, ok: true },
-  { m: "Mar '25", avg: 13.06, min: 10.7, max: 16.0, ok: true },
-  { m: "Apr '25", avg: 12.50, min: 11.5, max: 14.1, ok: true },
-  { m: "May '25", avg: 13.04, min: 11.9, max: 14.4, ok: true },
-  { m: "Jun '25", avg: 14.13, min: 13.6, max: 15.6, ok: true },
-  { m: "Jul '25", avg: 14.00, min: 13.4, max: 14.4, ok: true },
-  { m: "Aug '25", avg: 14.73, min: 13.6, max: 15.7, ok: true },
-  { m: "Sep '25", avg: null,  min: null, max: null, ok: false, note: '⚠ Humidity mixed' },
-  { m: "Oct '25", avg: null,  min: null, max: null, ok: false, note: '⚠ Humidity mixed' },
-  { m: "Nov '25", avg: null,  min: null, max: null, ok: false, note: '⚠ Humidity mixed' },
-  { m: "Dec '25", avg: null,  min: null, max: null, ok: false, note: '⚠ Humidity mixed' },
-  { m: "Jan '26", avg: null,  min: null, max: null, ok: false, note: '⚠ Partly mixed' },
-  { m: "Feb '26", avg: 13.6,  min: 11.4, max: 15.9, ok: true },
-  { m: "Mar '26", avg: null,  min: null, max: null, ok: false, note: '⚠ Humidity mixed' },
-  { m: "Apr '26", avg: 15.9,  min: 13.5, max: 17.9, ok: true },
-];
-
-const cleanTemps = tempData.filter(d => d.ok && d.avg !== null);
-new Chart(document.getElementById('tempChart'), {
-  type: 'line',
-  data: {
-    labels: cleanTemps.map(d => d.m),
-    datasets: [
-      { label: 'Avg °C', data: cleanTemps.map(d => d.avg), borderColor: get('--c1'), backgroundColor: get('--c1') + '22', fill: true, borderWidth: 2.5, pointRadius: 4, tension: 0.3 },
-      { label: 'Min °C', data: cleanTemps.map(d => d.min), borderColor: get('--c4'), borderDash: [4,3], borderWidth: 1.5, pointRadius: 2, tension: 0.3, fill: false },
-      { label: 'Max °C', data: cleanTemps.map(d => d.max), borderColor: get('--c3'), borderDash: [4,3], borderWidth: 1.5, pointRadius: 2, tension: 0.3, fill: false },
-    ]
-  },
-  options: {
-    responsive: true,
-    scales: {
-      y: { min: 8, max: 22, grid: { color: get('--border') }, ticks: { callback: v => v + '°C' } }
-    },
-    plugins: { legend: { display: true, position: 'bottom' } }
-  }
-});
-
-// Temp table
-const tbody = document.getElementById('tempTableBody');
-tempData.forEach(d => {
-  const tr = document.createElement('tr');
-  if (!d.ok) tr.style.opacity = '0.5';
-  tr.innerHTML = `
-    <td>${d.m}</td>
-    <td class="num">${d.avg !== null ? d.avg.toFixed(2) : '—'}</td>
-    <td class="num">${d.min !== null ? d.min.toFixed(1) : '—'}</td>
-    <td class="num">${d.max !== null ? d.max.toFixed(1) : '—'}</td>
-    <td>${d.ok ? '<span class="pill p-pass">Valid</span>' : '<span class="pill p-warn">' + (d.note||'Excluded') + '</span>'}</td>
-  `;
-  tbody.appendChild(tr);
-});
-
 // Hash-based tab routing — #chiller-2025 → temperature tab, #emp → emp tab, etc.
-const hashMap = { 'chiller-2025': 'temp', 'seam': 'seam', 'env': 'env', 'temp': 'temp', 'emp': 'emp' };
+const hashMap = { 'chiller-2025': 'temp', 'chiller-2026': 'temp', 'monitoring': 'temp', 'lha': 'temp', 'water': 'temp',
+                  'seam': 'seam', 'env': 'env', 'temp': 'temp', 'emp': 'emp' };
 function applyHash() {
   const hash = (location.hash || '').replace('#','');
   const tab = hashMap[hash];
@@ -867,4 +822,493 @@ window.addEventListener('hashchange', applyHash);
 
 // Redraw charts on tab switch (sizing)
 window.addEventListener('resize', () => Chart.instances && Object.values(Chart.instances).forEach(c => c.resize()));
+</script>
+
+<script>
+// ── MONITORING TRENDS ────────────────────────────────────────────────
+// Workbook history (/data/quality-trends.json, built by scripts/extract_quality_trends.py)
+// joined to live app entries for LHA Water Monitoring (REC 7.8.9.1), Chiller Temperature
+// Monitoring (REC 7.9.1) and Water Monitoring (REC 7.8.9). Limits come from the record
+// definitions so a spec change in the record follows through to these charts.
+(function () {
+  const TZ = 'Africa/Johannesburg';
+  const DAY = 864e5;
+
+  // Display rules for readings that are probably typing errors in the workbook. Change them here.
+  // A matching WORKBOOK reading is left off the lines, averages and axis scaling, but still counted
+  // in the monthly table and the note under its chart. Live app entries are never hidden: they are
+  // plotted and flagged. historyOnly: the rule does not flag live entries at all.
+  const SUSPECT_RULES = {
+    lhaTemp:     { max: 25, text: 'above 25 °C' },
+    chillerTemp: { max: 25, text: 'above 25 °C', historyOnly: true },
+    ph:          { min: 2, max: 12, text: 'below 2 or above 12' },
+  };
+
+  // Workbook history before this date is left out of the tab (the 2025 data stays in the JSON).
+  const HISTORY_FROM = '2026-01-01';
+
+  const LIVE = {
+    lha:     'formrecord:lha-water-monitoring',
+    chiller: 'monitoring_log:chiller-temperature-monitoring',
+    water:   'monitoring_log:water-monitoring',
+  };
+  const REC_LHA = 'lha-water-monitoring', REC_CH = 'chiller-temperature-monitoring', REC_W = 'water-monitoring';
+
+  // hist: [trend id pattern, key in points[].v]; live: [source, unit filter (chiller), value key]
+  const MEASURES = {
+    lhaTemp: { label: 'LHA water temperature', unit: '°C', rec: REC_LHA, spec: ['temperature'], sus: 'lhaTemp',
+               hist: [/^lha-temp$/, 'temp'], live: ['lha', null, 'temperature'] },
+    ch1Dial: { label: 'Chiller 1 dial temperature', unit: '°C', rec: REC_CH, spec: ['dialTemp', 'chillerTemp'], sus: 'chillerTemp',
+               hist: [/^chiller-\d{4}$/, 'c1'], live: ['chiller', 'Chiller 1', 'dialTemp'] },
+    ch2Dial: { label: 'Chiller 2 dial temperature', unit: '°C', rec: REC_CH, spec: ['dialTemp', 'chillerTemp'], sus: 'chillerTemp',
+               hist: [/^chiller-\d{4}$/, 'c2'], live: ['chiller', 'Chiller 2', 'dialTemp'] },
+    ch1Prod: { label: 'Chiller 1 product temperature', unit: '°C', rec: REC_CH, spec: ['productTemp', 'chillerTemp'], sus: 'chillerTemp',
+               hist: null, live: ['chiller', 'Chiller 1', 'productTemp'] },
+    ch2Prod: { label: 'Chiller 2 product temperature', unit: '°C', rec: REC_CH, spec: ['productTemp', 'chillerTemp'], sus: 'chillerTemp',
+               hist: null, live: ['chiller', 'Chiller 2', 'productTemp'] },
+    fzDial:  { label: 'Freezer dial temperature', unit: '°C', rec: REC_CH, spec: ['freezerTemp'], sus: null,
+               hist: null, live: ['chiller', 'Freezer', 'dialTemp'] },
+    fzProd:  { label: 'Freezer product temperature', unit: '°C', rec: REC_CH, spec: [], sus: null,
+               hist: null, live: ['chiller', 'Freezer', 'productTemp'] },
+    phFresh: { label: 'Fresh water pH', unit: '', rec: REC_W, spec: ['freshWaterPh', 'freshPh'], sus: 'ph',
+               hist: [/^water-ph-\d{4}$/, 'fresh'], live: ['water', null, 'freshWaterPh'] },
+    phSea:   { label: 'Sea water pH', unit: '', rec: REC_W, spec: ['seaWaterPh', 'seaPh'], sus: 'ph',
+               hist: [/^water-ph-\d{4}$/, 'salt'], live: ['water', null, 'seaWaterPh'] },   // history key 'salt' is SEA WATER pH
+    seaSalt: { label: 'Sea water salt', unit: '%', rec: REC_W, spec: ['seaWaterSalt', 'seaSalt'], sus: null,
+               hist: [/^water-ph-\d{4}$/, 'saltPct'], live: ['water', null, 'seaWaterSalt'] },
+  };
+
+  const C = { c1: get('--c1'), c2: get('--c2'), c3: get('--c3'), c4: get('--c4'), crit: get('--crit'), warn: get('--warn'), fg3: get('--fg3') };
+  const CHARTS = [
+    { id: 'lha',    title: 'LHA water temperature',       sub: 'REC 7.8.9.1 · workbook history + app entries', series: [['lhaTemp', 'LHA water', C.c1]] },
+    { id: 'chDial', title: 'Chiller dial temperature',    sub: 'REC 7.9.1 · workbook history + app entries',   series: [['ch1Dial', 'Chiller 1', C.c1], ['ch2Dial', 'Chiller 2', C.c2]] },
+    { id: 'chProd', title: 'Chiller product temperature', sub: 'REC 7.9.1 · app entries only',                 series: [['ch1Prod', 'Chiller 1', C.c1], ['ch2Prod', 'Chiller 2', C.c2]] },
+    { id: 'fz',     title: 'Freezer temperature',         sub: 'REC 7.9.1 · app entries only',                 series: [['fzDial', 'Dial', C.c4], ['fzProd', 'Product', C.c3]] },
+    { id: 'ph',     title: 'Water pH',                    sub: 'REC 7.8.9 · workbook history + app entries',   series: [['phFresh', 'Fresh water', C.c1], ['phSea', 'Sea water', C.c2]] },
+    { id: 'salt',   title: 'Sea water salt %',            sub: 'REC 7.8.9 · workbook history + app entries',   series: [['seaSalt', 'Sea water salt', C.c3]] },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const state = { range: 90, view: 'daily', showSus: false };
+  const store = { hist: null, defs: {}, live: {}, liveState: 'loading' };
+  let series = {};          // measure id -> sorted points
+  let charts = {};
+  let dirty = true;
+
+  // ── helpers ──
+  const fmtDayF = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const sastDay = ms => fmtDayF.format(new Date(ms));                       // 'YYYY-MM-DD' in SAST
+  const dayMs = d => { const [y, m, dd] = d.split('-').map(Number); return Date.UTC(y, m - 1, dd, 6); }; // 08:00 SAST
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const fmtDate = (ms, withYear) => { const [y, m, d] = sastDay(ms).split('-'); return (+d) + ' ' + MON[m - 1] + (withYear ? ' ' + y : ''); };
+  const fmtTime = ms => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+  const fmtMonth = key => { const [y, m] = key.split('-'); return MON[m - 1] + " '" + y.slice(2); };
+  const fmtV = (v, unit) => v == null ? '—' : (Math.round(v * 100) / 100) + (unit ? (unit === '%' ? '%' : ' ' + unit) : '');
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function toNum(v) {
+    if (v == null || typeof v === 'boolean') return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    const s = String(v).trim().replace(',', '.');
+    if (s === '' || !/^[-+]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;   // blank or non-numeric → null, never 0
+    return Number(s);
+  }
+
+  // Limits for a measure from its record definition (first spec with a min or max wins).
+  function limitsFor(mid) {
+    const m = MEASURES[mid], def = store.defs[m.rec];
+    if (!def || !m.spec.length) return null;
+    const has = o => o && (o.min != null || o.max != null);
+    const pick = o => ({ min: o.min != null ? Number(o.min) : null, max: o.max != null ? Number(o.max) : null });
+    for (const key of m.spec) {
+      const fields = [].concat(
+        ...(def.sections || []).map(s => s.fields || []),
+        (def.repeatingRows && def.repeatingRows.rowFields) || [],
+        def.entryFields || []);
+      for (const f of fields) if ((f.key || f.name) === key && has(f.spec)) return pick(f.spec);
+      for (const f of def.specFields || []) if (f.key === key) { if (has(f.spec)) return pick(f.spec); if (has(f)) return pick(f); }
+      for (const t of def.ncThresholds || []) if (t.field === key && has(t)) return pick(t);
+    }
+    return null;
+  }
+
+  function isSuspect(mid, v, src) {
+    const r = SUSPECT_RULES[MEASURES[mid].sus];
+    if (!r || v == null) return false;
+    if (r.historyOnly && src === 'live') return false;
+    return (r.max != null && v > r.max) || (r.min != null && v < r.min);
+  }
+  const outOf = (v, L) => v != null && L && ((L.min != null && v < L.min) || (L.max != null && v > L.max));
+
+  // ── build one merged series per measure ──
+  function liveEntries(src) {
+    const raw = store.live[src];
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(e => e && e.status === 'submitted' && e.submittedAt && e.values);
+  }
+  function readingsOf(e) {
+    let r = e.values.readings;
+    if (typeof r === 'string') { try { r = JSON.parse(r); } catch (x) { r = null; } }
+    return Array.isArray(r) ? r : [];
+  }
+
+  function build() {
+    series = {};
+    for (const mid in MEASURES) {
+      const m = MEASURES[mid];
+      const live = [];
+      if (m.live) {
+        const [src, unitName, key] = m.live;
+        for (const e of liveEntries(src)) {
+          const t = Number(e.submittedAt);
+          const vals = unitName ? readingsOf(e).filter(r => r && r.chillerUnit === unitName).map(r => r[key])
+                                : [e.values[key]];
+          for (const raw of vals) live.push({ x: t, day: sastDay(t), y: toNum(raw), src: 'live' });
+        }
+      }
+      const liveDays = new Set(live.map(p => p.day));
+      const hist = [];
+      if (m.hist && store.hist) {
+        const seen = new Set();
+        for (const tr of store.hist.trends || []) {
+          if (!m.hist[0].test(tr.id)) continue;
+          for (const p of tr.points || []) {
+            const v = toNum(p.v && p.v[m.hist[1]]);
+            if (v == null || p.d < HISTORY_FROM || liveDays.has(p.d) || seen.has(p.d)) continue;   // live wins on a shared date
+            seen.add(p.d);
+            hist.push({ x: dayMs(p.d), day: p.d, y: v, src: 'hist' });
+          }
+        }
+      }
+      const L = limitsFor(mid);
+      const pts = hist.concat(live).sort((a, b) => a.x - b.x);
+      for (const p of pts) {
+        p.sus = isSuspect(mid, p.y, p.src);
+        p.hidden = p.sus && p.src === 'hist';
+        p.oos = !p.hidden && outOf(p.y, L);
+      }
+      series[mid] = { pts, L };
+    }
+  }
+
+  // ── rendering ──
+  function rangeStart() {
+    if (!state.range) return null;
+    return Date.now() - state.range * DAY;
+  }
+
+  // break the line where readings are more than `gap` ms apart
+  function withGaps(pts, gap) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (i && pts[i].x - pts[i - 1].x > gap) out.push({ x: (pts[i].x + pts[i - 1].x) / 2, y: null });
+      out.push(pts[i]);
+    }
+    return out;
+  }
+
+  function monthly(pts) {
+    const by = {};
+    for (const p of pts) {
+      if (p.y == null || p.hidden) continue;
+      (by[p.day.slice(0, 7)] = by[p.day.slice(0, 7)] || []).push(p.y);
+    }
+    return Object.keys(by).sort().map(k => {
+      const [y, m] = k.split('-').map(Number);
+      const vals = by[k];
+      return { x: Date.UTC(y, m - 1, 15, 10), y: vals.reduce((a, b) => a + b, 0) / vals.length, n: vals.length, month: k, src: 'month' };
+    });
+  }
+
+  function chartCard(cfg) {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.id = 'mt-card-' + cfg.id;
+    el.innerHTML =
+      '<div class="card-title">' + esc(cfg.title) + '</div>' +
+      '<div class="card-sub" id="mt-sub-' + cfg.id + '"></div>' +
+      '<div class="stat-row mt-stats" id="mt-stats-' + cfg.id + '"></div>' +
+      '<div class="mt-chart"><canvas id="mt-cv-' + cfg.id + '"></canvas><div class="mt-empty" id="mt-empty-' + cfg.id + '"></div></div>' +
+      '<div class="mt-key" id="mt-key-' + cfg.id + '"></div>' +
+      '<div id="mt-note-' + cfg.id + '"></div>';
+    return el;
+  }
+
+  function limitText(L, unit) {
+    if (!L) return 'no limits set';
+    const u = unit ? (unit === '%' ? '%' : ' ' + unit) : '';
+    if (L.min != null && L.max != null) return 'limits ' + L.min + ' to ' + L.max + u;
+    return L.min != null ? 'min ' + L.min + u : 'max ' + L.max + u;
+  }
+
+  function renderChart(cfg) {
+    const start = rangeStart(), now = Date.now();
+    const daily = state.view === 'daily';
+    const datasets = [];
+    let anyPts = false, xMin = start;
+    if (xMin == null) xMin = Math.min(...cfg.series.map(([mid]) => series[mid].pts.length ? series[mid].pts[0].x : Infinity));
+    const limitSets = [];
+
+    for (const [mid, label, color] of cfg.series) {
+      const S = series[mid], unit = MEASURES[mid].unit;
+      const inRange = S.pts.filter(p => start == null || p.x >= start);
+      const vis = inRange.filter(p => !p.hidden);
+      let data;
+      if (daily) data = withGaps(vis, 7 * DAY);
+      else data = withGaps(monthly(inRange).map(p => Object.assign(p, { oos: outOf(p.y, S.L) })), 40 * DAY);
+      if (data.some(p => p.y != null)) anyPts = true;
+      const ever = S.pts.some(p => p.y != null);
+      const bg = data.map(p => p.oos ? C.crit : (p.sus ? C.warn : color));
+      const rad = data.map(p => p.y == null ? 0 : p.oos || p.sus ? 4 : p.src === 'live' ? 3.5 : p.src === 'month' ? 3 : 1.6);
+      datasets.push({
+        label: label + (ever ? '' : ' — No entries yet'), data, unit,
+        borderColor: color, backgroundColor: color, borderWidth: daily ? 1.6 : 2.2, tension: 0,
+        spanGaps: false, pointRadius: rad, pointHoverRadius: rad.map(r => r + 2),
+        pointBackgroundColor: bg, pointBorderColor: bg,
+      });
+      if (S.L) limitSets.push(S.L);
+      if (state.showSus && daily) {
+        const sus = inRange.filter(p => p.hidden);
+        if (sus.length) datasets.push({
+          label: label + ' — suspect (workbook)', data: sus, unit, showLine: false, isSus: true,
+          pointStyle: 'triangle', pointRadius: 4.5, borderColor: C.warn, backgroundColor: 'transparent', borderWidth: 1.5,
+        });
+      }
+    }
+    if (xMin == null || !isFinite(xMin)) xMin = now - 90 * DAY;
+
+    // dashed limit lines, one per distinct value
+    const seen = new Set();
+    for (const L of limitSets) for (const k of ['min', 'max']) {
+      if (L[k] == null || seen.has(L[k])) continue;
+      seen.add(L[k]);
+      datasets.push({
+        label: (k === 'min' ? 'Min ' : 'Max ') + L[k], isLimit: true,
+        data: [{ x: xMin, y: L[k] }, { x: now, y: L[k] }],
+        borderColor: C.crit, borderDash: [6, 4], borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, backgroundColor: 'transparent',
+      });
+    }
+
+    const unit = MEASURES[cfg.series[0][0]].unit;
+    const spanDays = (now - xMin) / DAY;
+    const opts = {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: true, normalized: true,
+      interaction: { mode: 'nearest', intersect: false, axis: 'x' },
+      scales: {
+        x: { type: 'linear', min: xMin, max: now, grid: { color: get('--border') },
+             ticks: { maxTicksLimit: 8, maxRotation: 0, callback: v => spanDays > 200 ? fmtMonth(sastDay(v).slice(0, 7)) : fmtDate(v, false) } },
+        y: { grid: { color: get('--border') }, grace: '5%',
+             ticks: { callback: v => (Math.round(v * 100) / 100) + (unit === '°C' ? '°' : unit === '%' ? '%' : '') } },
+      },
+      plugins: {
+        legend: { display: true, position: 'bottom', labels: { boxWidth: 12, font: { size: 10.5 },
+          filter: (it, d) => !d.datasets[it.datasetIndex].isLimit } },
+        tooltip: {
+          filter: it => !it.dataset.isLimit && it.raw && it.raw.y != null,
+          callbacks: {
+            title: items => {
+              const r = items[0] && items[0].raw; if (!r) return '';
+              if (r.src === 'month') return fmtMonth(r.month) + ' · average of ' + r.n;
+              return fmtDate(r.x, true) + (r.src === 'live' ? ' ' + fmtTime(r.x) + ' · app entry' : ' · workbook');
+            },
+            label: it => {
+              const r = it.raw;
+              return it.dataset.label.replace(' — No entries yet', '') + ': ' + fmtV(r.y, it.dataset.unit) +
+                (r.oos ? '  (out of limits)' : '') + (r.sus ? '  (suspect)' : '');
+            },
+          },
+        },
+      },
+    };
+
+    const cv = $('mt-cv-' + cfg.id);
+    if (charts[cfg.id]) charts[cfg.id].destroy();
+    charts[cfg.id] = new Chart(cv, { type: 'line', data: { datasets }, options: opts });
+
+    const anyEver = cfg.series.some(([mid]) => series[mid].pts.some(p => p.y != null));
+    $('mt-empty-' + cfg.id).textContent = anyPts ? '' : (anyEver ? 'No readings in this range' : 'No entries yet');
+
+    // subtitle with limits per series
+    const lim = cfg.series.map(([mid, label]) => (cfg.series.length > 1 ? label + ': ' : '') + limitText(series[mid].L, MEASURES[mid].unit));
+    $('mt-sub-' + cfg.id).textContent = cfg.sub + ' · ' + lim.join(' · ');
+
+    renderStats(cfg, start);
+    renderNote(cfg);
+    $('mt-key-' + cfg.id).innerHTML =
+      '<span style="--kc:' + C.crit + '">out of limits</span>' +
+      (cfg.series.some(([mid]) => MEASURES[mid].sus) ? '<span style="--kc:' + C.warn + '">suspect app entry</span>' : '') +
+      (state.showSus && daily ? '<span class="tri" style="--kc:' + C.warn + '">suspect workbook reading</span>' : '') +
+      (limitSets.length ? '<span class="dash" style="--kc:' + C.crit + '">limit</span>' : '') +
+      (daily ? '<span style="--kc:' + C.fg3 + '">larger dots = app entries</span>' : '');
+  }
+
+  function renderStats(cfg, start) {
+    const html = cfg.series.map(([mid, label]) => {
+      const S = series[mid], unit = MEASURES[mid].unit;
+      const all = S.pts.filter(p => p.y != null && !p.hidden);
+      const inR = all.filter(p => start == null || p.x >= start);
+      const last = all[all.length - 1];
+      const avg = inR.length ? inR.reduce((a, p) => a + p.y, 0) / inR.length : null;
+      const oos = inR.filter(p => p.oos).length;
+      if (!last) return '<div class="stat"><div class="stat-label">' + esc(label) + ' · latest</div>' +
+        '<div class="stat-value" style="color:var(--fg3)">—</div><div class="stat-foot">No entries yet</div></div>';
+      const cls = last.oos ? 'bad' : (S.L ? 'ok' : '');
+      return '<div class="stat"><div class="stat-label">' + esc(label) + ' · latest</div>' +
+        '<div class="stat-value ' + cls + '">' + esc(fmtV(last.y, unit)) + '</div>' +
+        '<div class="stat-foot">' + fmtDate(last.x, true) + (last.src === 'live' ? ' ' + fmtTime(last.x) : '') + '<br>' +
+        'Range avg ' + esc(fmtV(avg == null ? null : Math.round(avg * 100) / 100, unit)) + ' · ' +
+        (S.L ? '<span class="' + (oos ? 'bad' : 'ok') + '">' + oos + ' of ' + inR.length + ' out of limits</span>' : inR.length + ' readings') +
+        '</div></div>';
+    }).join('');
+    $('mt-stats-' + cfg.id).innerHTML = html;
+  }
+
+  // note generated from the suspect counts (whole record, not just the selected range)
+  function renderNote(cfg) {
+    const parts = [];
+    for (const [mid, label] of cfg.series) {
+      const rule = SUSPECT_RULES[MEASURES[mid].sus];
+      if (!rule) continue;
+      const pts = series[mid].pts;
+      const hid = pts.filter(p => p.hidden), liveSus = pts.filter(p => p.sus && p.src === 'live');
+      if (!hid.length && !liveSus.length) continue;
+      const name = cfg.series.length > 1 ? label + ': ' : '';
+      if (hid.length) {
+        const byM = {};
+        hid.forEach(p => { const k = p.day.slice(0, 7); byM[k] = (byM[k] || 0) + 1; });
+        const totM = {};
+        pts.forEach(p => { if (p.src === 'hist' && p.y != null) { const k = p.day.slice(0, 7); totM[k] = (totM[k] || 0) + 1; } });
+        const months = Object.keys(byM).sort().map(k => fmtMonth(k) + ' (' + byM[k] + ' of ' + totM[k] + ')').join(', ');
+        parts.push(name + '<strong>' + hid.length + ' workbook reading' + (hid.length > 1 ? 's' : '') + ' ' + rule.text +
+          '</strong> left off the chart and averages' + (state.showSus ? ' (shown as triangles)' : '') + ' — ' + months + '.');
+      }
+      if (liveSus.length) parts.push(name + '<strong>' + liveSus.length + ' app entr' + (liveSus.length > 1 ? 'ies' : 'y') + ' ' + rule.text +
+        '</strong> plotted and flagged orange.');
+    }
+    $('mt-note-' + cfg.id).innerHTML = parts.length
+      ? '<div class="note alert-note"><strong>Suspect readings:</strong> ' + parts.join(' ') +
+        ' These are probably typing errors; check the source records. Nothing is deleted or corrected.</div>' : '';
+  }
+
+  function renderTable() {
+    const mid = $('mtTableMeasure').value;
+    const S = series[mid], unit = MEASURES[mid].unit;
+    const by = {};
+    for (const p of S.pts) {
+      if (p.y == null) continue;
+      const k = p.day.slice(0, 7);
+      const b = by[k] = by[k] || { n: 0, vals: [], oos: 0, sus: 0 };
+      b.n++;
+      if (p.sus) b.sus++;
+      if (!p.hidden) b.vals.push(p.y);
+      if (p.oos) b.oos++;
+    }
+    const keys = Object.keys(by).sort().reverse();
+    if (!keys.length) { $('mtTableBody').innerHTML = '<tr><td colspan="7" style="color:var(--fg3)">No entries yet</td></tr>'; return; }
+    $('mtTableBody').innerHTML = keys.map(k => {
+      const b = by[k], v = b.vals;
+      const avg = v.length ? v.reduce((a, x) => a + x, 0) / v.length : null;
+      const avgOos = outOf(avg, S.L);
+      const r = x => x == null ? null : Math.round(x * 100) / 100;
+      return '<tr' + (b.sus ? ' class="mt-sus"' : '') + '><td>' + fmtMonth(k) + '</td>' +
+        '<td class="num">' + b.n + '</td>' +
+        '<td class="num' + (avgOos ? ' bad' : '') + '">' + esc(fmtV(r(avg), unit)) + '</td>' +
+        '<td class="num">' + esc(fmtV(v.length ? r(Math.min(...v)) : null, unit)) + '</td>' +
+        '<td class="num">' + esc(fmtV(v.length ? r(Math.max(...v)) : null, unit)) + '</td>' +
+        '<td class="num' + (b.oos ? ' bad' : '') + '">' + (S.L ? b.oos : '—') + '</td>' +
+        '<td class="num">' + (b.sus ? '<span class="pill p-warn">' + b.sus + '</span>' : '0') + '</td></tr>';
+    }).join('');
+  }
+
+  function renderBadge() {
+    let last = 0;
+    for (const mid in series) for (const p of series[mid].pts) if (p.y != null && p.x > last) last = p.x;
+    $('dataBadge').textContent = last ? 'Monitoring data to ' + fmtDate(last, true) : 'No monitoring data';
+  }
+
+  function renderLiveNote() {
+    const n = $('mtLiveNote');
+    if (store.liveState === 'loading') { n.style.display = ''; n.className = 'note'; n.textContent = 'Loading live app entries… (the server can take up to a minute to wake). Workbook history is shown meanwhile.'; }
+    else if (store.liveState === 'failed') { n.style.display = ''; n.className = 'note alert-note'; n.innerHTML = '<strong>Live entries unavailable.</strong> ' + esc(store.liveWhy || '') + ' Showing workbook history only.'; }
+    else n.style.display = 'none';
+  }
+
+  function renderAll() {
+    if (!store.hist && store.liveState === 'loading') return;
+    if (!$('panel-temp').classList.contains('active')) { dirty = true; return; }
+    dirty = false;
+    CHARTS.forEach(renderChart);
+    renderTable();
+  }
+
+  function rebuild() {
+    build();
+    renderBadge();
+    renderLiveNote();
+    renderAll();
+  }
+
+  // ── controls ──
+  function seg(id, key, parse) {
+    $(id).addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+      state[key] = parse(b.dataset.v);
+      dirty = true; renderAll();
+    });
+  }
+  seg('mtRange', 'range', Number);
+  seg('mtView', 'view', String);
+  $('mtSuspect').addEventListener('change', e => { state.showSus = e.target.checked; dirty = true; renderAll(); });
+  $('mtTableMeasure').innerHTML = Object.keys(MEASURES).map(k => '<option value="' + k + '">' + esc(MEASURES[k].label) + '</option>').join('');
+  $('mtTableMeasure').addEventListener('change', renderTable);
+  window.addEventListener('qt-tab', e => { if (e.detail === 'temp' && dirty) renderAll(); });
+
+  const host = $('mtCharts');
+  CHARTS.forEach(cfg => host.appendChild(chartCard(cfg)));
+
+  // ── loading: history first, live entries after ──
+  async function loadJson(url) {
+    const r = await fetch(url, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(url + ' HTTP ' + r.status);
+    return r.json();
+  }
+
+  async function loadHistory() {
+    const [hist, ...defs] = await Promise.all([
+      loadJson('/data/quality-trends.json').catch(e => { console.warn('[monitoring] history', e); return { trends: [] }; }),
+      ...[REC_LHA, REC_CH, REC_W].map(k => loadJson('/data/record-defs/' + k + '.json').catch(() => null)),
+    ]);
+    store.hist = hist;
+    [REC_LHA, REC_CH, REC_W].forEach((k, i) => { store.defs[k] = defs[i]; });
+    rebuild();
+  }
+
+  async function loadLive() {
+    try {
+      if (!window.FacilityApi) throw new Error('The API client did not load.');
+      const got = await Promise.all(Object.entries(LIVE).map(async ([src, key]) => {
+        const res = await window.FacilityApi.fetch('/api/storage/key/' + encodeURIComponent(key));
+        if (res.status === 401 || res.status === 403) throw new Error('This device has no access key for the records database.');
+        if (res.status === 404) return [src, []];
+        if (!res.ok) throw new Error('The server answered ' + res.status + '.');
+        const body = await res.json();
+        const raw = body && body.value != null ? body.value : null;
+        const arr = raw == null ? [] : (typeof raw === 'string' ? JSON.parse(raw) : raw);
+        return [src, Array.isArray(arr) ? arr : []];
+      }));
+      got.forEach(([src, arr]) => { store.live[src] = arr; });
+      store.liveState = 'ok';
+    } catch (e) {
+      console.warn('[monitoring] live entries unavailable:', e && e.message);
+      store.live = {};
+      store.liveState = 'failed';
+      store.liveWhy = /fetch|network/i.test(e && e.message || '') ? 'The server could not be reached (it may be asleep).' : (e && e.message) || '';
+    }
+    rebuild();
+  }
+
+  renderLiveNote();
+  loadHistory().then(loadLive);
+})();
 </script>

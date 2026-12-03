@@ -157,40 +157,51 @@ def parse_blocks(ws, value_labels):
     These monitoring sheets repeat a month block across the columns:
         Month | Date | <value cols...> | (blank spacer)
     Returns a flat, date-sorted list of {d, v:{key:number}}.
+
+    The blocks are not in the same columns all the way down: later months are
+    laid out under a new header row, sometimes shifted a column or two, and a
+    header row can sit beside data for blocks declared further up. So block
+    positions are re-read at every row holding a 'Date' header cell; a new
+    header replaces only the block it overlaps (date column within 2) and the
+    row is still read as data for the blocks it does not declare.
     """
     rows = sheet_rows(ws)
-    header_i = None
-    for i, row in enumerate(rows[:6]):
-        if any(norm(c).lower() == 'month' for c in row):
-            header_i = i
-            break
-    if header_i is None:
-        return []
-    header = rows[header_i]
-    starts = [c for c, v in enumerate(header) if norm(v).lower() == 'month']
-
+    active = {}     # date column -> [(value column, key)]
     points = {}
-    for c0 in starts:
-        cols = []
-        for c in range(c0 + 2, len(header)):
-            label = norm(header[c])
-            if not label or label.lower() in ('month', 'date'):
-                break
-            cols.append((c, label))
-        cols = [(c, l) for c, l in cols if l in value_labels]
-        if not cols:
-            continue
-        for row in rows[header_i + 1:]:
-            if c0 + 1 >= len(row):
+
+    def header_blocks(row):
+        found = {}
+        for dc, v in enumerate(row):
+            if norm(v).lower() != 'date':
                 continue
-            d = parse_date(row[c0 + 1])
+            cols = []
+            for c in range(dc + 1, len(row)):
+                label = norm(row[c])
+                if not label or label.lower() in ('month', 'date'):
+                    break
+                if label in value_labels:
+                    cols.append((c, value_labels[label]))
+            found[dc] = cols
+        return found
+
+    for row in rows:
+        new = header_blocks(row)
+        for dc, cols in new.items():
+            for old in [o for o in active if abs(o - dc) <= 2]:
+                del active[old]
+            if cols:
+                active[dc] = cols
+        for dc, cols in active.items():
+            if dc in new or dc >= len(row):
+                continue
+            d = parse_date(row[dc])
             if not d:
                 continue
             vals = {}
-            for c, label in cols:
+            for c, key in cols:
                 n = num(row[c]) if c < len(row) else None
                 if n is not None:
-                    vals[value_labels[label]] = n
+                    vals[key] = n
             if vals:
                 points.setdefault(d, {}).update(vals)
     return [{'d': iso(d), 'v': points[d]} for d in sorted(points)]
