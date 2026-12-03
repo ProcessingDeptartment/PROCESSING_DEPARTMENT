@@ -123,27 +123,57 @@ try {
       all.push({ entry, day, jobNo });
     }
 
-    // csv/<recordKey>.csv: one row per submission, one column per field. Repeating rows (steams, crates, ...) go to
-    // csv/<recordKey>_rows.csv. Only on a full run, so a filtered run never leaves a partial file behind.
+    // csv/<recordKey>.csv: one row per submission, one column per field. Repeating rows go to csv/<recordKey>_rows.csv,
+    // one line per row: the roster(s) of the record forms (steams, crates, ...) and any field whose value is a list of
+    // rows (the monitoring logs keep theirs in values, e.g. the chiller log's `readings`). Every column is kept, even one
+    // that is empty throughout (Job number on the logs), so the layout stays fixed. Only on a full run, so a filtered
+    // run never leaves a partial file behind.
     if (!dryRun && !since && !verifiedOnly && all.length) {
-      all.sort((a, b) => (a.day + a.entry.id).localeCompare(b.day + b.entry.id));
+      // Time of day the entry was submitted (SAST, HH:MM), so several entries on one day can be told apart. Blank for
+      // imported entries: their stamp is made up (the workbook import puts 08:00 on every day), not a reading time.
+      const timeOf = (e) => {
+        if (/import/.test(String(e.source || ''))) return '';
+        const v = e.submittedAt != null && e.submittedAt !== '' ? e.submittedAt : e.createdAt;
+        if (v == null || v === '') return '';
+        const d = new Date(typeof v === 'string' && /^[0-9]+$/.test(v) ? Number(v) : v);
+        return isNaN(d) ? '' : new Date(d.getTime() + 2 * 3600 * 1000).toISOString().slice(11, 16);
+      };
+      for (const a of all) a.time = timeOf(a.entry);
+      all.sort((a, b) => (a.day + a.time + a.entry.id).localeCompare(b.day + b.time + b.entry.id));
       const labels = fieldLabels(loadRecordConfig(recordKey) || {});
       const head = (k) => (labels[k] && labels[k] !== k ? labels[k] + ' [' + k + ']' : k);
-      const valueKeys = [], rowKeys = [], rosterRows = [];
-      for (const { entry } of all) for (const k of Object.keys(entry.values || {})) if (!valueKeys.includes(k)) valueKeys.push(k);
-      const rows = all.map(({ entry, day, jobNo }) => {
+      const section = (k) => labels[k] || k;
+      // A list of row objects, or that list saved as JSON text.
+      const rowList = (x) => {
+        if (typeof x === 'string' && /^\s*\[/.test(x)) { try { x = JSON.parse(x); } catch { return null; } }
+        return Array.isArray(x) && x.length && x.every((r) => r && typeof r === 'object' && !Array.isArray(r)) ? x : null;
+      };
+      const valueKeys = [], listKeys = new Set(), rowKeys = [], rosterRows = [];
+      for (const { entry } of all) for (const [k, x] of Object.entries(entry.values || {})) {
+        if (rowList(x)) listKeys.add(k);
+        if (!valueKeys.includes(k)) valueKeys.push(k);
+      }
+      // Columns in the form's own field order; keys the form no longer has go last, in the order first seen.
+      const order = Object.keys(labels);
+      const rank = (k) => (order.indexOf(k) === -1 ? order.length : order.indexOf(k));
+      const byForm = (a, b) => rank(a) - rank(b);
+      const plainKeys = valueKeys.filter((k) => !listKeys.has(k)).sort(byForm);
+      const addRows = (entry, day, time, jobNo, rk, list) => list.forEach((r, i) => {
+        if (!r || typeof r !== 'object') return;
+        for (const k of Object.keys(r)) if (!rowKeys.includes(k)) rowKeys.push(k);
+        rosterRows.push({ id: entry.id, day, time, jobNo, rk, i: i + 1, r });
+      });
+      const rows = all.map(({ entry, day, time, jobNo }) => {
         const v = entry.values || {}, ver = entry.verification || {}, by = entry.completedBy || {};
         const rosters = Array.isArray(entry.roster) ? { roster: entry.roster } : (entry.rosters && typeof entry.rosters === 'object' ? entry.rosters : {});
-        for (const [rk, list] of Object.entries(rosters)) (Array.isArray(list) ? list : []).forEach((r, i) => {
-          if (!r || typeof r !== 'object') return;
-          for (const k of Object.keys(r)) if (!rowKeys.includes(k)) rowKeys.push(k);
-          rosterRows.push({ id: entry.id, day, jobNo, rk, i: i + 1, r });
-        });
-        return [entry.id, day, jobNo || '', entry.status, typeof by === 'object' ? (by.by || '') : by, ver.verifiedBy || '', ver.verifiedDate || '', ...valueKeys.map((k) => v[k])];
+        for (const [rk, list] of Object.entries(rosters)) if (Array.isArray(list)) addRows(entry, day, time, jobNo, rk, list);
+        for (const k of listKeys) { const list = rowList(v[k]); if (list) addRows(entry, day, time, jobNo, section(k), list); }
+        return [entry.id, day, time, jobNo || '', entry.status, typeof by === 'object' ? (by.by || '') : by, ver.verifiedBy || '', ver.verifiedDate || '', ...plainKeys.map((k) => v[k])];
       });
-      if (writeCsv(recordKey, ['Submission id', 'Date', 'Job number', 'Status', 'Completed by', 'Verified by', 'Verified date', ...valueKeys.map(head)], rows) === 'written') csvWritten++;
-      if (rosterRows.length && writeCsv(recordKey + '_rows', ['Submission id', 'Date', 'Job number', 'Section', 'Row no.', ...rowKeys.map(head)],
-        rosterRows.map((x) => [x.id, x.day, x.jobNo || '', x.rk, x.i, ...rowKeys.map((k) => x.r[k])])) === 'written') csvWritten++;
+      rowKeys.sort(byForm);
+      if (writeCsv(recordKey, ['Submission id', 'Date', 'Time', 'Job number', 'Status', 'Completed by', 'Verified by', 'Verified date', ...plainKeys.map(head)], rows) === 'written') csvWritten++;
+      if (rosterRows.length && writeCsv(recordKey + '_rows', ['Submission id', 'Date', 'Time', 'Job number', 'Section', 'Row no.', ...rowKeys.map(head)],
+        rosterRows.map((x) => [x.id, x.day, x.time, x.jobNo || '', x.rk, x.i, ...rowKeys.map((k) => x.r[k])])) === 'written') csvWritten++;
     }
 
     let n = 0;

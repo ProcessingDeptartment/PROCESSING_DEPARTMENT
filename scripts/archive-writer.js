@@ -285,6 +285,7 @@ function fieldLabels(config) {
   add(c.fields); add(c.entryFields);
   if (c.roster) add(c.roster.columns);
   (c.rosters || []).forEach((r) => add(r.columns));
+  if (c.repeatingRows) add(c.repeatingRows.rowFields);   // monitoring logs' per-row fields (chiller unit, dial temp, ...)
   return labels;
 }
 

@@ -60,7 +60,10 @@ def base_entry(rec, d, sheet, values):
         'status': 'submitted',
         'source': 'workbook-import',
         'submittedAt': ts(d),
-        'createdAt': IMPORTED_AT,
+        # createdAt must be the reading date: the submission tables file an entry under the day of its
+        # createdAt, and the archive prints one PDF per month from that. The import time goes in importedAt.
+        'createdAt': ts(d),
+        'importedAt': IMPORTED_AT,
         'updatedAt': IMPORTED_AT,
         'history': [],
         'completedBy': {'by': 'Paper record', 'title': 'Workbook import', 'date': ds, 'signature': 'Paper record'},
