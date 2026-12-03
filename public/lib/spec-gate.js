@@ -3,6 +3,7 @@
  * `field.spec` on every field / roster column that has an active row in field_specs). Styles are in record-theme.css.
  *
  *   SpecGate.attach(config)                       await before collectSpecs: copies specs from the static snapshot onto an inline-defined config
+ *   SpecGate.applyLive(config, ms)                await after attach: the database's current specs replace the snapshot's (no export needed)
  *   SpecGate.collectSpecs(config)                 -> { fieldKey: { spec, label, roster } }
  *   SpecGate.check(spec, value)                   -> { ok, reason }
  *   SpecGate.wire(root, specMap)                  live red highlight + warning bubble on input/change/blur
@@ -100,6 +101,44 @@
       if (config.roster) tag(config.roster.columns);
       (config.rosters || []).forEach(function (r) { tag(r.columns); });
     }).catch(function () { });
+  }
+
+  /* ---- live specs from the database ---- */
+  // A save on the Specifications page (pages/spec-admin.html) must reach the form without an export. Read the active specs
+  // for this record (/api/specs/<key>) and put them on the config as `field.spec`, in the same shape the export writes
+  // (src/record-def.js specOut). When the API answers, it is the authority: a field whose spec was deactivated loses it.
+  // Short timeout: a slow or failed API leaves the snapshot's specs in place and must not hold the form up.
+  // Resolves to the rows, or null when the snapshot's specs were kept.
+  function specOut(r) {
+    var n = function (v) { return v == null || v === '' ? null : Number(v); };
+    var list = function (v) { return v ? String(v).split(',').map(function (x) { return x.trim(); }).filter(Boolean) : null; };
+    return { min: n(r.spec_min), max: n(r.spec_max), allowed: list(r.allowed_values), bad: list(r.bad_values),
+      highlightRed: r.highlight_red, showWarningBubble: r.show_warning_bubble, gateMode: r.gate_mode,
+      autoNc: r.auto_nc, ncCategory: r.nc_category, ncSeverity: r.nc_severity, ncOptionalSkip: r.nc_optional_skip,
+      labelOverride: r.label_override == null ? null : r.label_override, version: r.version_number == null ? null : r.version_number };
+  }
+  function applyLive(config, ms) {
+    if (!config || !config.recordKey) return Promise.resolve(null);
+    var timeout = new Promise(function (res) { setTimeout(function () { res(null); }, ms || 5000); });
+    var load = api('/api/specs/' + encodeURIComponent(config.recordKey), { cache: 'no-cache' })
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    return Promise.race([load, timeout]).then(function (rows) {
+      if (!Array.isArray(rows)) return null;
+      var byKey = {};
+      rows.forEach(function (r) { if (r && r.field_key && r.active !== false) byKey[r.field_key] = specOut(r); });
+      function tag(list) {
+        (list || []).forEach(function (f) {
+          if (!f || !f.key) return;
+          if (byKey[f.key]) f.spec = byKey[f.key]; else if (f.spec) delete f.spec;
+        });
+      }
+      tag(config.fields); tag(config.entryFields); tag(config.specFields);
+      (config.sections || []).forEach(function (s) { tag(s.fields); });
+      if (config.roster) tag(config.roster.columns);
+      (config.rosters || []).forEach(function (r) { tag(r.columns); });
+      if (config.repeatingRows) tag(config.repeatingRows.rowFields);
+      return rows;
+    }).catch(function () { return null; });
   }
 
   /* ---- live feedback ---- */
@@ -310,5 +349,5 @@
   }
 
   window.SpecGate = { check: check, collectSpecs: collectSpecs, wire: wire, scan: scan, collect: collect, run: run,
-    ncBreaches: ncBreaches, stamp: stamp, strictest: strictest, liveThresholds: liveThresholds, attach: attach };
+    ncBreaches: ncBreaches, stamp: stamp, strictest: strictest, liveThresholds: liveThresholds, attach: attach, applyLive: applyLive };
 })();

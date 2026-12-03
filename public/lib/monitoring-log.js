@@ -3936,6 +3936,8 @@ function fallbackDl(canvas,filename){
 
     // field specifications: pages that declare their fields inline get their specs from the static snapshot
     if (window.SpecGate) await window.SpecGate.attach(config);
+    // a save on the Specifications page reaches this log at once: the database's specs replace the snapshot's
+    const liveSpecRows = window.SpecGate && window.SpecGate.applyLive ? await window.SpecGate.applyLive(config) : null;
 
     const mount = typeof config.mount === 'string' ? document.querySelector(config.mount) : config.mount;
     mount.classList.add('ml-app');
@@ -3969,10 +3971,13 @@ function fallbackDl(canvas,filename){
       }
       // Admin-set field specs (FieldSpec table) win over SpecRegistry defaults.
       try {
-        const r = await (window.FacilityApi ? window.FacilityApi.fetch('/api/specs/' + encodeURIComponent(config.recordKey), { cache: 'no-cache' })
-          : fetch((window.FACILITY_API_BASE || 'https://processing-department-api.onrender.com') + '/api/specs/' + encodeURIComponent(config.recordKey), { cache: 'no-cache' }));
-        if (r.ok) {
-          const rows = await r.json();
+        let rows = liveSpecRows;   // already read at start-up (SpecGate.applyLive); ask again only if that failed
+        if (!rows) {
+          const r = await (window.FacilityApi ? window.FacilityApi.fetch('/api/specs/' + encodeURIComponent(config.recordKey), { cache: 'no-cache' })
+            : fetch((window.FACILITY_API_BASE || 'https://processing-department-api.onrender.com') + '/api/specs/' + encodeURIComponent(config.recordKey), { cache: 'no-cache' }));
+          rows = r.ok ? await r.json() : null;
+        }
+        if (Array.isArray(rows)) {
           if (rows.length) {
             const overlay = Object.assign({}, published);
             rows.forEach(s => { overlay[s.field_key] = { min: s.spec_min, max: s.spec_max, highlightRed: s.highlight_red, showWarningBubble: s.show_warning_bubble }; });
