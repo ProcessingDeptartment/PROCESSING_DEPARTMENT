@@ -43,21 +43,21 @@ const p = fakePrisma();
 const a = entry('s1', '3CP100', [row('8g-10g', 4, '10 + 12.5 + 11', '2'), row('14g-16g', 2, '9.5', '')]);
 await save(p, [a]);
 let r = await boxesForJob(p, '3cp100');
-assert.deepStrictEqual(r.boxes.map(b => b.boxCode), ['8G-10G-1', '8G-10G-2', '8G-10G-3', '8G-10G-4', '14G-16G-1']);
-assert.strictEqual(r.boxes.find(b => b.boxCode === '8G-10G-2').state, 'closed');
-assert.strictEqual(r.boxes.find(b => b.boxCode === '8G-10G-4').state, 'open bin', 'unfinished bin is listed, not hidden');
+assert.deepStrictEqual(r.boxes.map(b => b.boxCode), ['0810-01', '0810-02', '0810-03', '0810-04', '1416-01']);
+assert.strictEqual(r.boxes.find(b => b.boxCode === '0810-02').state, 'closed');
+assert.strictEqual(r.boxes.find(b => b.boxCode === '0810-04').state, 'open bin', 'unfinished bin is listed, not hidden');
 assert.strictEqual(p._boxes.length, 4, 'one row per closed box, open bin is not a box');
 
 const b = entry('s2', '3DP200', [row('8g-10g', 5, '8', '')]);
 await save(p, [a, b]);
 r = await boxesForJob(p, '3CP100');
-const blended = r.boxes.find(x => x.boxCode === '8G-10G-4');
+const blended = r.boxes.find(x => x.boxCode === '0810-04');
 assert.deepStrictEqual(blended.jobs, ['3CP100', '3DP200'], 'blended bin shows both jobs');
 assert.strictEqual(blended.state, 'closed', 'now closed by job B');
 
 // Recalling job B finds the blended box too, but not job A's other boxes.
 r = await boxesForJob(p, '3DP200');
-assert.deepStrictEqual(r.boxes.map(x => x.boxCode), ['8G-10G-4']);
+assert.deepStrictEqual(r.boxes.map(x => x.boxCode), ['0810-04']);
 
 // Re-save is idempotent.
 const before = [p._boxes.length, p._stock.length];
@@ -68,21 +68,21 @@ assert.deepStrictEqual([p._boxes.length, p._stock.length], before, 'no duplicate
 assert.strictEqual((await boxesForJob(p, '3CP999')).count, 0);
 
 // Inspection data lands on the SAME row and survives a re-save of 7.4.3.
-Object.assign(p._boxes.find(x => x.boxCode === '8G-10G-1'), { inspectionSubmissionId: 'i1', approved: true, packingDate: '2026-10-02', tareKg: 1.2, nettKg: 10 });
+Object.assign(p._boxes.find(x => x.boxCode === '0810-01'), { inspectionSubmissionId: 'i1', approved: true, packingDate: '2026-10-02', tareKg: 1.2, nettKg: 10 });
 await save(p, [a, b]);
 r = await boxesForJob(p, '3CP100');
-assert.strictEqual(r.boxes.find(x => x.boxCode === '8G-10G-1').inspection.approved, true, 'inspection survives re-sync');
-assert.strictEqual(r.boxes.find(x => x.boxCode === '8G-10G-2').inspection, null, 'uninspected box has no inspection');
+assert.strictEqual(r.boxes.find(x => x.boxCode === '0810-01').inspection.approved, true, 'inspection survives re-sync');
+assert.strictEqual(r.boxes.find(x => x.boxCode === '0810-02').inspection, null, 'uninspected box has no inspection');
 
 // Undo last box of an UNINSPECTED row -> its row is deleted.
 const aUndo = entry('s1', '3CP100', [row('8g-10g', 3, '10 + 12.5', '2'), row('14g-16g', 2, '9.5', '')]);
 await save(p, [aUndo, b]);
-assert.ok(!p._boxes.some(x => x.boxCode === '8G-10G-3' && x.sourceSubmissionId === 's1'), 'undone uninspected box removed');
+assert.ok(!p._boxes.some(x => x.boxCode === '0810-03' && x.sourceSubmissionId === 's1'), 'undone uninspected box removed');
 
 // Weight edited on an INSPECTED box -> kept and flagged.
 const aEdit = entry('s1', '3CP100', [row('8g-10g', 3, '10.4 + 12.5', '2'), row('14g-16g', 2, '9.5', '')]);
 await save(p, [aEdit, b]);
-const edited = p._boxes.find(x => x.boxCode === '8G-10G-1');
+const edited = p._boxes.find(x => x.boxCode === '0810-01');
 assert.strictEqual(edited.changedAfterInspection, true, 'edit after inspection is flagged');
 assert.strictEqual(edited.approved, true, 'inspection itself is not altered');
 

@@ -3822,12 +3822,15 @@
         const seq = fg.seqColumn ? el(fid(i, fg.seqColumn)) : null;
         const r = readRow(i);
         const grade = String(r[fg.column] || '');
-        // Apply codeMap to grade for the bin code label shown on box sheets.
+        // box k's code = the bin code (binIdColumn deriveJoin) with the counter at seq - n + k: each
+        // box took the bin code of its moment. Same rule as the server (src/box-code.js boxCode).
         const _binIdCol = roster.binIdColumn ? roster.columns.find(c => c.key === roster.binIdColumn) : null;
-        const _gradeMap = _binIdCol && _binIdCol.deriveJoin && _binIdCol.deriveJoin.codeMap && _binIdCol.deriveJoin.codeMap[fg.column];
-        const _mappedGrade = g => (_gradeMap && _gradeMap[g] != null) ? String(_gradeMap[g]) : g;
-        // box k's code = {gradeCode}-{seq - n + k}: each box took the bin code of its moment.
-        const codeOf = (k, n) => _mappedGrade(grade) + '-' + String((parseInt(seq && seq.value, 10) || 1) - n + k).padStart(2, '0');
+        const _seqKey = fg.seqColumn || 'binNo';
+        const codeOf = (k, n) => {
+          const at = (parseInt(seq && seq.value, 10) || 1) - n + k;
+          if (_binIdCol && _binIdCol.deriveJoin) return computeRowDerived(_binIdCol, Object.assign({}, r, { [_seqKey]: at }));
+          return grade + '-' + String(at).padStart(2, '0');
+        };
         // One box per open: weigh, "Add full box", sheet closes. Tap outside to cancel.
         const n0 = nBoxes(hidden.value).length;
         const sh = binSheet(`<h3>Full box ${esc(codeOf(n0, n0))}</h3>

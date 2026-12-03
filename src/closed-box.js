@@ -1,19 +1,22 @@
 // Keep the closed_box table in step with REC 7.4.3.1 / 7.4.3.2: one row per box added with
 // "+ Full box". The page keeps showing the weights as "a + b + c" (display only); here each box
 // becomes its own row with a numeric weight. The box list is derived from the roster's
-// `fullBoxWeight` text with the same code rule as the page (sizeGrade-(binNo - n + k)).
+// `fullBoxWeight` text; each box's code comes from src/box-code.js, the same rule the page shows
+// (codeMap + pad from the definition: 17g-20g bin 25 -> "1720-25").
 // 7.4.3 columns are refreshed on every save; the inspection columns (REC 7.4.5) are never written
 // here. A box that vanishes is deleted if uninspected, or kept and flagged
 // `changed_after_inspection` if it already has an inspection.
 // An indexing step, not a gate: the caller catches errors.
 
 const { norm } = require('./stock-link');
+const { ruleFor, boxCode } = require('./box-code');
 
 const GRADING = new Set(['grading-production-log-cultivated', 'grading-production-log-ranched']);
 const PREFIX = 'formrecord:';
 
 function extractBoxes(recordKey, entries) {
   const boxes = [];
+  const rule = ruleFor(recordKey);
   for (const entry of Array.isArray(entries) ? entries : []) {
     if (!entry || !entry.id) continue;
     const values = entry.values || entry;
@@ -28,8 +31,10 @@ function extractBoxes(recordKey, entries) {
       const parts = String(r.fullBoxWeight || '').split(/[+,;\s]+/).filter(Boolean);
       parts.forEach((w, k) => {
         const kg = parseFloat(w);
+        const code = boxCode(rule, r, k, parts.length);
+        if (!code) return;
         boxes.push({
-          boxCode: norm(grade + '-' + (seq - parts.length + k)),
+          boxCode: code,
           sourceRecordKey: recordKey, sourceSubmissionId: String(entry.id), sourceStatus: status,
           jobNo: job, sizeGrade: grade, nettKg743: isNaN(kg) ? null : kg,
         });

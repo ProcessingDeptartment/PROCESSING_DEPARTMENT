@@ -2,7 +2,7 @@
 
 ## Project overview
 
-Static site (Render) + API server (Render) + Neon Postgres + GitHub auto-deploy.
+Static site (Render) + API server (Render) + Supabase Postgres + GitHub auto-deploy.
 
 - **Public site**: `https://processing-department.onrender.com` — serves `public/` folder, auto-deploys on push to `main`
 - **API**: `https://processing-department-api.onrender.com` — Node/Express, also auto-deploys on push
@@ -16,7 +16,7 @@ Static site (Render) + API server (Render) + Neon Postgres + GitHub auto-deploy.
 Record forms do NOT read from the live API at page load. The sequence is:
 
 ```
-Neon DB (source of truth)
+Supabase DB (source of truth)
   → scripts/export-record-defs.mjs   ← must run after any DB change
   → public/data/record-defs/<recordKey>.json   ← static snapshot
   → committed to git + pushed to main
@@ -29,7 +29,7 @@ Neon DB (source of truth)
 2. Commit and push `public/data/record-defs/<recordKey>.json`
 3. Render will auto-deploy within ~30 seconds
 
-If you cannot run the script (no local DB access), manually edit the JSON file to match the DB state and commit it.
+Never hand-edit a record-def JSON file. If the export cannot run, stop and get `DATABASE_URL` set up first. The database is the only place a definition changes; the JSON is always produced by the export and committed with it. (Hand edits on 1-2 Dec 2026 left the grading logs' JSON unparseable and out of step with the DB.) To bring the DB up to a JSON that got ahead of it, `node --env-file=.env scripts/def-json-to-sql.mjs <recordKey> <file.json> out.sql` writes verified SQL for a person to run.
 
 ---
 
@@ -133,13 +133,13 @@ grep -rl "form-record.js" public/records/
 
 ---
 
-## Database tables (Prisma / Neon)
+## Database tables (Prisma / Supabase)
 
 Main record definition tables:
 - `RecordDefinition` — one row per record type (`recordKey`, top-level config)
 - `RecordSectionDef` — sections ordered by `position` (0-based)
 - `RecordFieldDef` — fields within sections
-- `RosterColumnDef` — columns within the roster (repeat-row section)
+- Roster columns are `RecordFieldDef` rows too (`parentFieldKey = '@roster'`, `sectionIndex` = the roster section)
 
 After any SQL change to these tables, run `export-record-defs.mjs`.
 
@@ -157,7 +157,7 @@ After any SQL change to these tables, run `export-record-defs.mjs`.
 
 ### Add a new field to a record
 
-1. Add row to `RecordFieldDef` in Neon DB (via `console.neon.tech`)
+1. Add row to `RecordFieldDef` in the Supabase DB (Supabase dashboard -> SQL editor)
 2. Run `node scripts/export-record-defs.mjs`
 3. Commit and push the updated `public/data/record-defs/<key>.json`
 
@@ -183,7 +183,7 @@ Check in browser devtools → Network tab:
 
 ## Environment variables
 
-- `DATABASE_URL` — Neon connection string (needed to run `export-record-defs.mjs` and for the API server)
+- `DATABASE_URL` — Supabase Postgres connection string (pooler host `*.pooler.supabase.com`); check it points there before any query or migration (needed to run `export-record-defs.mjs` and for the API server)
 - Set in Render dashboard for the API service; set locally in `.env` for script runs
 
 ---

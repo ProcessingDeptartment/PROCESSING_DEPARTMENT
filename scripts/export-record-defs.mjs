@@ -56,6 +56,14 @@ const fakePrisma = {
   },
 };
 
+// Every file written is read back and parsed: a page that cannot parse its definition silently
+// falls back to the live API, so a broken file must stop the export, not ship.
+function writeChecked(file, json) {
+  fs.writeFileSync(file, json);
+  try { JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (e) { throw new Error('export wrote a file that does not parse: ' + file + ' (' + e.message + ')'); }
+}
+
 let n = 0;
 const revisionUpserts = [];
 for (const def of allDefs) {
@@ -63,8 +71,8 @@ for (const def of allDefs) {
   const out = await assembleRecordConfig(fakePrisma, recordKey);
   if (!out || !out.config) { console.warn('skip', recordKey); continue; }
   const json = JSON.stringify(out.config);
-  fs.writeFileSync(path.join(OUT, encodeURIComponent(recordKey) + '.json'), json);
-  fs.writeFileSync(path.join(OUT, 'snapshots', encodeURIComponent(recordKey) + '_v' + version + '.json'), json);
+  writeChecked(path.join(OUT, encodeURIComponent(recordKey) + '.json'), json);
+  writeChecked(path.join(OUT, 'snapshots', encodeURIComponent(recordKey) + '_v' + version + '.json'), json);
   if (!noSnapshot) revisionUpserts.push({ recordKey, version, config: out.config });
   n++;
 }
@@ -81,6 +89,15 @@ if (revisionUpserts.length) {
     ));
   } catch { /* table not yet migrated */ }
 }
+
+// Also check files in the folder this run did not write (hand edits, removed definitions).
+const bad = [];
+for (const dir of [OUT, path.join(OUT, 'snapshots')]) {
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    try { JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { bad.push(path.relative(ROOT, path.join(dir, f)) + ': ' + e.message); }
+  }
+}
+if (bad.length) { console.error('Definition files that do not parse:\n  ' + bad.join('\n  ')); process.exitCode = 1; }
 
 console.log('wrote ' + n + ' definitions to ' + path.relative(ROOT, OUT));
 await prisma.$disconnect();

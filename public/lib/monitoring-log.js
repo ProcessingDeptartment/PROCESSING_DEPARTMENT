@@ -2286,8 +2286,7 @@
         const panel = container.querySelector('[data-score-panel]');
         if (panel) {
           const cls = s.status ? 'st-' + s.status.toLowerCase() : '';
-          panel.querySelector('[data-score-badge]').innerHTML = `<span class="ml-statusbadge ${cls}">${esc(s.status || (s.entered ? `${s.entered} of ${sc.signs.length} signs scored` : 'Not scored'))}</span>`
-            + (s.entered ? ` <span class="hint">worst ${s.worst} — total ${s.total} / ${sc.maxTotal}</span>` : '');
+          panel.querySelector('[data-score-badge]').innerHTML = `<span class="ml-statusbadge ${cls}">${esc(s.status || (s.entered ? `${s.entered} of ${sc.signs.length} signs scored` : 'Not scored'))}</span>`; // scores stay in the background: only the status is shown
           panel.querySelector('[data-score-interp]').textContent = s.interp;
         }
         // the corrective action box shows once a sign is above 0 (or a Yes/No check failed), and stays if it already has text
@@ -2838,7 +2837,7 @@
             const signs = entryFields.filter(f => isScored(f) && isBadValue(f, values[f.key])).map(f => `${f.label}: ${optionLabel(f, values[f.key])}`);
             const others = entryFields.filter(f => badAnswerOf(f) && isBadValue(f, values[f.key])).map(f => `${f.label}: ${values[f.key]}`);
             const note = String(values[config.redPrompt && config.redPrompt.field || 'correctiveActions'] || '').trim();
-            const description = `Dry monitoring batch status ${s.status} (worst score ${s.worst}, total ${s.total}/${sc.maxTotal}). Job ${String(values[jobKeyOf()] || '').trim()}`
+            const description = `Dry monitoring batch status ${s.status}. Job ${String(values[jobKeyOf()] || '').trim()}`
               + `, ${values.dryRoomArea || 'area not set'}, entry date ${values.entryDate || '—'}. Signs found: ${signs.join('; ')}.` + (others.length ? ` Also: ${others.join('; ')}.` : '')
               + (s.interp ? ` ${s.interp}.` : '');
             try {
@@ -3458,7 +3457,7 @@ ${pageStyleCss}
       const v = e.values || {};
       const bad = failedChecks(e);
       const note = String(v.correctiveActions || '').trim();
-      const st = sc && v[sc.status] ? `<b>${esc(v[sc.status])}</b> (worst ${esc(v[sc.worst])}, total ${esc(v[sc.total])}/${sc.maxTotal}) ` : '';
+      const st = sc && v[sc.status] ? `<b>${esc(v[sc.status])}</b> ` : '';
       const what = bad.length ? `${st}<span class="ml-hist-bad">NC: ${esc(bad.join(', '))}</span>${note ? ' — ' + esc(note) : ''}` : st + 'Conforms';
       return { when: esc(histStamp(e)), what, where: esc(v.dryRoomArea || ''), by: esc((e.completedBy && e.completedBy.by) || ''), nc: bad.length > 0 };
     }
@@ -3503,7 +3502,7 @@ ${pageStyleCss}
       }).join('');
       const tf = entryFields.find(x => x.key === 'trolleysClearlyMarked');
       const trol = tf ? `<tr><td>${esc(tf.label)}</td><td>${esc(v.trolleysClearlyMarked || '—')}</td></tr>` : '';
-      const st = v[sc.status] ? `<div style="margin:6px 0;font-size:15px;"><b>Batch status: ${esc(v[sc.status])}</b> &nbsp; Worst score ${esc(v[sc.worst])} — Total ${esc(v[sc.total])} / ${sc.maxTotal}</div>` : '';
+      const st = v[sc.status] ? `<div style="margin:6px 0;font-size:15px;"><b>Batch status: ${esc(v[sc.status])}</b></div>` : '';
       const ncs = (e.nc_refs && e.nc_refs.length) ? `<div style="font-size:11px;">NC raised: ${esc(e.nc_refs.join(', '))}</div>` : '';
       return `<div class="dc-block"><div class="dc-bhead">QC signs (latest check)</div>${st}<table class="dc-checks"><colgroup><col style="width:30%"><col style="width:70%"></colgroup>`
         + `<thead><tr><th>Sign</th><th>Score</th></tr></thead><tbody>${rows}${trol}</tbody></table>${ncs}</div>`;
@@ -3527,8 +3526,6 @@ ${pageStyleCss}
           if (x == null || x === '') return '—';
           return isBadValue(f, x) ? `<span class="ml-bad">${esc(optionLabel(f, x))}</span>` : esc(optionLabel(f, x));
         })).join('');
-        const num = x => (x == null || x === '' ? '—' : esc(x));
-        const sides = (a, b) => v => (v[a] == null || v[a] === '' ? '—' : `${esc(v[a])} / ${esc(v[b])}`);
         const old = part.some(e => !hasScores(e));
         tables.push(`<table class="dc-checks dc-matrix" style="width:${20 + w * part.length}%;"><colgroup><col style="width:20%">${part.map(() => `<col style="width:${w}%">`).join('')}</colgroup>`
           + `<thead><tr><th>${list.length > PER ? `Checks ${i + 1}—${i + part.length} of ${list.length}` : 'Check'}</th>${part.map((e, j) => `<th>${i + j + 1}</th>`).join('')}</tr></thead><tbody>`
@@ -3536,10 +3533,6 @@ ${pageStyleCss}
           + row('Location', v => esc(v.dryRoomArea || '—'))
           + row('Checked by', (v, e) => esc((e.completedBy && e.completedBy.by) || '—'))
           + signRows
-          + row('Worst score', v => num(v[sc.worst]))
-          + row('Total score (/ ' + sc.maxTotal + ')', v => num(v[sc.total]))
-          + row('Overdrying worst / total', sides('overdryingWorst', 'overdryingTotal'))
-          + row('Underdrying worst / total', sides('underdryingWorst', 'underdryingTotal'))
           + row('Batch status', v => (v[sc.status] ? esc(v[sc.status]) : '—'), { bold: true })
           + (tf ? row(tf.label, v => esc(v.trolleysClearlyMarked || '—')) : '')
           + (old ? row('Old checks failed', (v, e) => (hasScores(e) ? '' : esc(failedChecks(e).join(', ') || '—'))) : '')

@@ -87,48 +87,48 @@ await syncStockLinks(p, GKEY, JSON.stringify(grading));
 await syncClosedBoxes(p, GKEY, JSON.stringify(grading));
 
 let aw = await awaitingBoxes(p);
-assert.deepStrictEqual(aw.map((b) => b.boxCode), ['8G-10G-1', '8G-10G-2', '8G-10G-3']);
+assert.deepStrictEqual(aw.map((b) => b.boxCode), ['0810-01', '0810-02', '0810-03']);
 assert.deepStrictEqual(aw[0].jobs, ['3CP100']);
 
 // a saved draft holds box -1: still listed, flagged with the draft id; nothing written to closed_box
-const draft = [{ id: 'i0', status: 'draft', roster: [{ boxCode: '8G-10G-1', tareKg: '1' }] }];
+const draft = [{ id: 'i0', status: 'draft', roster: [{ boxCode: '0810-01', tareKg: '1' }] }];
 p._kv.set(IKEY, JSON.stringify(draft));
 await syncBoxInspections(p, IKEY, JSON.stringify(draft));
 aw = await awaitingBoxes(p);
-assert.strictEqual(aw.find((b) => b.boxCode === '8G-10G-1').draftSubmissionId, 'i0');
+assert.strictEqual(aw.find((b) => b.boxCode === '0810-01').draftSubmissionId, 'i0');
 assert.ok(p._boxes.every((b) => !b.inspectionSubmissionId), 'draft writes no inspection');
 
 // submit: boxes -1 (all ticked) and -2 (frills unticked + comment); -3 untouched
 const sub = (over = {}) => ({ id: 'i1', status: 'submitted', completedBy: { by: 'Thandi' }, roster: [
-  { boxCode: '8g-10g-1', tareKg: '1.2', nettKg: '10', ...ticks('Yes') },
-  { boxCode: '8G-10G-2', tareKg: '1.2', nettKg: '12.5', ...ticks('Yes'), frillsPresent: '', comment: 'frills trimmed' },
+  { boxCode: ' 0810-01 ', tareKg: '1.2', nettKg: '10', ...ticks('Yes') },
+  { boxCode: '0810-02', tareKg: '1.2', nettKg: '12.5', ...ticks('Yes'), frillsPresent: '', comment: 'frills trimmed' },
 ], ...over });
 const t1 = new Date('2026-10-02T22:30:00Z');                       // 00:30 on 3 Oct in SA
 const r1 = await syncBoxInspections(p, IKEY, JSON.stringify([sub()]), t1);
-assert.deepStrictEqual(r1.applied.sort(), ['8G-10G-1', '8G-10G-2']);
-const b1 = p._boxes.find((b) => b.boxCode === '8G-10G-1'), b2 = p._boxes.find((b) => b.boxCode === '8G-10G-2');
+assert.deepStrictEqual(r1.applied.sort(), ['0810-01', '0810-02']);
+const b1 = p._boxes.find((b) => b.boxCode === '0810-01'), b2 = p._boxes.find((b) => b.boxCode === '0810-02');
 assert.strictEqual(b1.approved, true);
 assert.strictEqual(b2.approved, false);
 assert.strictEqual(b2.comment, 'frills trimmed');
 assert.strictEqual(b1.inspectedBy, 'Thandi');
 assert.strictEqual(b1.packingDate.toISOString().slice(0, 10), '2026-10-03', 'packing date is the SA date, not UTC');
 assert.strictEqual(sastDate(t1).toISOString().slice(0, 10), '2026-10-03');
-assert.strictEqual(p._boxes.find((b) => b.boxCode === '8G-10G-3').inspectionSubmissionId, null, 'untouched box stays awaiting');
-assert.deepStrictEqual((await awaitingBoxes(p)).map((b) => b.boxCode), ['8G-10G-3']);
+assert.strictEqual(p._boxes.find((b) => b.boxCode === '0810-03').inspectionSubmissionId, null, 'untouched box stays awaiting');
+assert.deepStrictEqual((await awaitingBoxes(p)).map((b) => b.boxCode), ['0810-03']);
 
 // re-sync later: idempotent, packing date never changes
 const before = b1.packingDate.toISOString();
 await syncBoxInspections(p, IKEY, JSON.stringify([sub()]), new Date('2026-11-01T10:00:00Z'));
-assert.strictEqual(p._boxes.find((b) => b.boxCode === '8G-10G-1').packingDate.toISOString(), before);
+assert.strictEqual(p._boxes.find((b) => b.boxCode === '0810-01').packingDate.toISOString(), before);
 
 // a second submission claiming an already-inspected box is refused; a wrong nett is refused
 const dup = { id: 'i2', status: 'submitted', roster: [
-  { boxCode: '8G-10G-1', tareKg: '1', nettKg: '10', ...ticks('Yes') },
-  { boxCode: '8G-10G-3', tareKg: '1', nettKg: '99', ...ticks('Yes') },
+  { boxCode: '0810-01', tareKg: '1', nettKg: '10', ...ticks('Yes') },
+  { boxCode: '0810-03', tareKg: '1', nettKg: '99', ...ticks('Yes') },
 ] };
 const r2 = await syncBoxInspections(p, IKEY, JSON.stringify([sub(), dup]));
 assert.strictEqual(r2.applied.length, 0);
 assert.strictEqual(r2.skipped.length, 2);
-assert.strictEqual(p._boxes.find((b) => b.boxCode === '8G-10G-3').inspectionSubmissionId, null);
+assert.strictEqual(p._boxes.find((b) => b.boxCode === '0810-03').inspectionSubmissionId, null);
 
 console.log('box-inspection: all tests passed');

@@ -2769,6 +2769,7 @@ model Sub_dry_labelling_list_Row {
   boxCode    String?
   agCode     String?
   weight     Float?
+  binCode    String?
 
   @@index([parentId])
   @@map("sub_dry_labelling_list_row")
@@ -6218,4 +6219,24 @@ model HandoverRecord {
   createdAt   DateTime @default(now())
 
   @@index([page, date])
+}
+
+// REC 7.4.8 plan, Phase 0.4: the one list of size grades. Grading dropdowns, packing (REC 7.4.8)
+// and sales imports read from here. grade_code = the on-screen box-code prefix, upper-cased
+// (src/box-code.js), e.g. 17g-20g -> "1720". sales_product_code only where confirmed (DRYJ1720,
+// DRYJ3639); admin-editable. source 'legacy-7.4.8' = the old REC 7.4.8 grade ranges, inactive.
+model SizeGrade {
+  id               Int      @id @default(autoincrement())
+  source           String   // 'cultivated' | 'ranched' | 'legacy-7.4.8'
+  gradingLabel     String   @map("grading_label")
+  gradeCode        String?  @unique @map("grade_code")
+  isBGrade         Boolean  @default(false) @map("is_b_grade")
+  salesProductCode String?  @unique @map("sales_product_code")
+  active           Boolean  @default(true)
+  position         Int      @default(0)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([source, gradingLabel])
+  @@map("size_grade")
 }

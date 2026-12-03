@@ -14,6 +14,8 @@
 // binField/binJobsField of REC 7.4.4) and public/lib/traceability.js's client-side bin_link index,
 // which this replaces. Update them together if a definition changes.
 
+const { ruleFor, boxCode, openBinCode } = require('./box-code');
+
 const JOB_RE = /^(3CP|3DP|CPR|DPR)\d+$/;
 
 const GRADING = {
@@ -43,6 +45,7 @@ function extractEdges(recordKey, entries) {
   const skipped = [];
   const isGrading = !!GRADING[recordKey];
   if (!isGrading && recordKey !== LEGACY_744) return { edges, skipped };
+  const rule = isGrading ? ruleFor(recordKey) : null; // codes as the page shows them (src/box-code.js)
 
   for (const entry of Array.isArray(entries) ? entries : []) {
     if (!entry || !entry.id) continue;
@@ -63,13 +66,13 @@ function extractEdges(recordKey, entries) {
         const seq = parseInt(r.binNo, 10);
         if (!grade || isNaN(seq)) return;
         // Every full box took the bin's code at the time and the bin counted on: the row's boxes
-        // are codes grade-(seq-n) .. grade-(seq-1). The current bin (grade-seq) is the open one.
+        // are the codes at counter seq-n .. seq-1. The current bin (counter seq) is the open one.
         const boxes = String(r.fullBoxWeight || '').split(/[+,;\s]+/).filter(Boolean);
         boxes.forEach((w, k) => {
           const kg = parseFloat(w);
           edges.push({
             ...base, slot: 'r' + i + ':b' + k, fromType: 'job', fromKey: job, toType: 'bin',
-            toKey: norm(grade + '-' + (seq - boxes.length + k)),
+            toKey: boxCode(rule, r, k, boxes.length),
             weightKg: isNaN(kg) ? null : kg, occurredOn, kind: 'box',
           });
         });
@@ -79,7 +82,7 @@ function extractEdges(recordKey, entries) {
           // of the open bin is not final - start.
           edges.push({
             ...base, slot: 'r' + i + ':open', fromType: 'job', fromKey: job, toType: 'bin',
-            toKey: norm(grade + '-' + seq), weightKg: null, occurredOn, kind: 'open',
+            toKey: openBinCode(rule, r), weightKg: null, occurredOn, kind: 'open',
           });
         }
       });

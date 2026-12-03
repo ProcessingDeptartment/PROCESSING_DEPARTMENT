@@ -5,12 +5,12 @@ const { extractEdges } = createRequire(import.meta.url)('../src/stock-link.js');
 
 const grading = (id, job, roster, extra = {}) => ({ id, values: { jobNo: job, gradingDate: '2026-09-30' }, roster, ...extra });
 
-// 1. three boxes on grade 8g-10g, counter now at 4 -> boxes are -1, -2, -3; open bin is -4
+// 1. three boxes on grade 8g-10g, counter now at 4 -> boxes are 0810-01..03; open bin is 0810-04 (page codes)
 {
   const { edges, skipped } = extractEdges('grading-production-log-cultivated', [
     grading('a', '3cp101', [{ sizeGrade: '8g-10g', binNo: 4, fullBoxWeight: '10+12.5, 11', finalBinWeight: '3' }]),
   ]);
-  assert.deepStrictEqual(edges.map(e => e.toKey), ['8G-10G-1', '8G-10G-2', '8G-10G-3', '8G-10G-4']);
+  assert.deepStrictEqual(edges.map(e => e.toKey), ['0810-01', '0810-02', '0810-03', '0810-04']);
   assert.deepStrictEqual(edges.map(e => e.weightKg), [10, 12.5, 11, null]);
   assert.strictEqual(edges[0].fromKey, '3CP101');
   assert.strictEqual(skipped.length, 0);
@@ -21,7 +21,7 @@ const grading = (id, job, roster, extra = {}) => ({ id, values: { jobNo: job, gr
     ...extractEdges('grading-production-log-ranched', [grading('a', 'DPR7', [{ sizeGrade: '200g+', binNo: 2, fullBoxWeight: '20', finalBinWeight: '4' }])]).edges,
     ...extractEdges('grading-production-log-ranched', [grading('b', 'DPR8', [{ sizeGrade: '200g+', binNo: 2, fullBoxWeight: '', finalBinWeight: '6' }])]).edges,
   ];
-  const open = rows.filter(e => e.toKey === '200G+-2');
+  const open = rows.filter(e => e.toKey === '200+-02');
   assert.deepStrictEqual(open.map(e => e.fromKey).sort(), ['DPR7', 'DPR8']);
 }
 // 3. malformed / missing job -> skipped, never guessed
