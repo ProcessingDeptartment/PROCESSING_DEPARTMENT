@@ -113,6 +113,22 @@ const CAPTURE_SRC = `(function(){
         .catch(function(e){window.__archivePdfFail=String(e);});
     }
   }};};
+  // Monthly daily logs (e.g. LHA Water Monitoring) print in place: they fill #fr_printSheet, call window.print(),
+  // then clear the sheet straight after. Snapshot the page at that moment (scripts stripped so the engine does not
+  // run again) and send it like a captured sheet. Left writable so print-lock.js can still wrap it.
+  var printed=0;
+  window.print=function(){
+    if(printed)return; printed=1;
+    try{
+      var c=document.documentElement.cloneNode(true);
+      Array.prototype.forEach.call(c.querySelectorAll('script,#pdfCoverStyle'),function(n){n.remove();});
+      // print-entry.html keeps the engine roots hidden (display:none): show them, or the sheet prints blank.
+      Array.prototype.forEach.call(c.querySelectorAll('#frRoot,#mlRoot'),function(n){n.style.display='';});
+      fetch('/__capture/'+t,{method:'POST',headers:{'content-type':'text/html;charset=utf-8'},body:'<!DOCTYPE html>'+c.outerHTML})
+        .then(function(){window.__archivePdfReady=true;})
+        .catch(function(e){window.__archivePdfFail=String(e);});
+    }catch(e){window.__archivePdfFail='in-place print capture: '+e;}
+  };
   try{Object.defineProperty(window,'__pdfOnly',{value:true,writable:false,configurable:false})}catch(e){}
   try{Object.defineProperty(window,'__pdfSameTab',{value:fn,writable:false,configurable:false})}catch(e){}
   // Lock __pdfFail too: pdf-cover.js overwrites it with a DOM error display that never sets __archivePdfFail.
@@ -490,14 +506,27 @@ async function printJob(job) {
   let sessionId = null;
   try {
     ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }));
-    let inflight = 0, lastNet = Date.now(), loaded = false;
-    listeners.set(sessionId, (method) => {
-      if (method === 'Network.requestWillBeSent') { inflight++; lastNet = Date.now(); }
+    let inflight = 0, lastNet = Date.now(), loaded = false, dialogs = [];
+    listeners.set(sessionId, (method, params) => {
+      // A page alert()/confirm() freezes the page (and every Runtime.evaluate) until answered: dismiss it, note it.
+      if (method === 'Page.javascriptDialogOpening') {
+        dialogs.push(String((params && params.message) || '').replace(/\s+/g, ' ').slice(0, 200));
+        send('Page.handleJavaScriptDialog', { accept: (params && params.type) !== 'beforeunload' ? false : true }, sessionId).catch(() => {});
+      }
+      else if (method === 'Runtime.exceptionThrown') {
+        const d = (params && params.exceptionDetails) || {};
+        dialogs.push('script error: ' + String((d.exception && d.exception.description) || d.text || '').split('\n')[0].slice(0, 200));
+      }
+      else if (method === 'Runtime.consoleAPICalled' && params && (params.type === 'error' || params.type === 'warning')) {
+        dialogs.push('console ' + params.type + ': ' + (params.args || []).map((a) => a.value != null ? String(a.value) : (a.description || '')).join(' ').replace(/\s+/g, ' ').slice(0, 200));
+      }
+      else if (method === 'Network.requestWillBeSent') { inflight++; lastNet = Date.now(); }
       else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') { inflight = Math.max(0, inflight - 1); lastNet = Date.now(); }
       else if (method === 'Page.loadEventFired') loaded = true;
     });
     await send('Page.enable', {}, sessionId);
     await send('Network.enable', {}, sessionId);
+    await send('Runtime.enable', {}, sessionId);
 
     // Inject capture script before any page script for record jobs.
     if (job.isRecord) await send('Page.addScriptToEvaluateOnNewDocument', { source: CAPTURE_SRC }, sessionId);
@@ -527,8 +556,8 @@ async function printJob(job) {
     }
 
     if (state !== 'ready') {
-      const seen = String((await evalJs('(document.body ? document.body.innerText : "").replace(/\\s+/g," ").slice(0,200)')) || '');
-      return { state, size: 0, err: (errMsg || '') + (seen ? ' page: ' + seen : '') };
+      const seen = String((await evalJs('location.pathname+" ["+document.readyState+(window.FormRecord?" form":"")+(window.MonitoringLog?" log":"")+" frRoot:"+((document.getElementById("frRoot")||{}).innerHTML||"").length+" cover:"+!!document.getElementById("pdfCover")+"] "+(document.body ? document.body.innerText : "").replace(/\\s+/g," ").slice(0,200)')) || '(page not answering)');
+      return { state, size: 0, err: (errMsg || '') + (dialogs.length ? ' popup: ' + dialogs.join(' | ') : '') + (seen ? ' page: ' + seen : '') };
     }
 
     // For record jobs: navigate to the captured print sheet and print that clean page. A blank daily-log template
