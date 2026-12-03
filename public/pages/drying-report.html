@@ -244,8 +244,10 @@
     // REC 7.4.0 is the primary source for cooking data; REC 7.4.1 is the fallback only.
     const cookRows = [];
     cooking.forEach((e) => (e.roster || []).forEach((r) => { if (r && r.process === 'Cooking') cookRows.push({ r, e }); }));
+    // An entry's cooking date is its own cookingDate (entries before 18 Nov 2026 and bulk imports), otherwise the
+    // day it was submitted: the form no longer asks for a cooking date (same rule as the dry_cooking_pot view).
     const cookDates = [...new Set(cooking.filter((e) => (e.roster || []).some((r) => r && r.process === 'Cooking'))
-      .map((e) => (e.values || {}).cookingDate).filter(Boolean))].sort();
+      .map((e) => (e.values || {}).cookingDate || (e.submittedAt ? dayOf(e.submittedAt) : '')).filter(Boolean))].sort();
     const cookingDate = cookDates[0] || pick(entries, 'cookingDate');
     const cookingDateNote = cookDates.length > 1 ? 'Cooked over ' + cookDates.length + ' dates' : '';
     const cookKg = cookRows.map((x) => num(x.r.abaloneKg)).filter((n) => n != null);
