@@ -3180,7 +3180,7 @@
           const readings = Array.isArray(ev.readings) ? ev.readings : rrNormalise(entryRow);
           const rowCount = Math.max(readings.length, 1);
           const failCls = entryRow.inSpec === false ? ' class="ml-fail"' : '';
-          const verifiedCell = `<td rowspan="${rowCount}">${vf ? `? ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}` : 'Awaiting'}</td>`;
+          const verifiedCell = `<td rowspan="${rowCount}">${vf ? `✓ ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}` : 'Awaiting'}</td>`;
           if (!readings.length) {
             const emptyCells = rrFields.map((f, i) => `<td>—</td>${i === devAfter ? `<td>—</td>` : ''}`).join('') + (devAfter < 0 ? '<td>—</td>' : '');
             html += `<tr${failCls}>${o.showDate ? `<td style="white-space:nowrap;">${esc(logDayOf(entryRow))}</td>` : ''}<td style="white-space:nowrap;">${esc(facilityTimeOf(logWhen(entryRow)))}</td>${emptyCells}<td>${esc(entryCompletedBy(entryRow) || '—')}</td>${verifiedCell}</tr>`;
@@ -3233,7 +3233,7 @@
           html += `<td class="${cls}">${bad ? `<span class="ml-bad">${esc(v)} &#9888;</span>` : esc(v)}</td>`;
         });
         html += `<td>${statusBadge(entryRow.inSpec)}</td>`;
-        html += `<td>${vf ? `? ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}` : '<span class="ml-muted">Awaiting</span>'}</td>`;
+        html += `<td>${vf ? `✓ ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}` : '<span class="ml-muted">Awaiting</span>'}</td>`;
         html += `</tr>`;
       });
       return html + `</tbody></table>`;
@@ -4023,7 +4023,7 @@ function fallbackDl(canvas,filename){
 
     const relatedHtml = (config.relatedLinks || []).length ? `
       <div class="ml-panel no-print ml-related"><div class="ml-panel-body">
-        ${config.relatedLinks.map(l => `<a href="${esc(l.href)}">? ${esc(l.label)}</a>`).join('<br>')}
+        ${config.relatedLinks.map(l => `<a href="${esc(l.href)}">→ ${esc(l.label)}</a>`).join('<br>')}
       </div></div>` : '';
 
 
