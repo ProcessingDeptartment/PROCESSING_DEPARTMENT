@@ -3091,17 +3091,46 @@
       // representative (name, date) as the last two
       const stageHead = prog ? ['stage_no', 'completion_status', 'signoff_required'] : [];
       const finHead = finOn ? ['Finance representative', 'Finance representative date'] : [];
-      const rows = [cols.map(f => f.label).concat(submitFlow ? ['Submission', 'Status'] : ['Status'], stageHead, finHead)];
+      // Logs without a date field of their own (e.g. the chiller log) lead with the submission date and time, so
+      // several entries on one day can be told apart. Imported entries' time is made up, so it is left blank.
+      const lead = cols.some(f => f.type === 'date') ? null : ['Date', 'Time'];
+      const leadOf = e => {
+        const ms = e.submittedAt || e.createdAt;
+        return [ms ? facilityDateOf(ms) : '', ms && !/import/.test(String(e.source || '')) ? facilityTimeOf(ms) : ''];
+      };
+      // Repeating rows (the chiller log's readings): one set of columns per unit, "Chiller 1 – Dial temp", so nothing
+      // is packed into one cell. Units in the form's own order, then any others found in the entries.
+      const rrCols = [];
+      if (rrCfg) {
+        const u = rrCfg.uniqueKey;
+        const uf = (rrCfg.rowFields || []).find(f => f.key === u);
+        const names = ((uf && uf.options) || []).slice();
+        filteredEntries().forEach(e => rrNormalise(e).forEach((r, i) => {
+          const n = u && r[u] ? String(r[u]) : `${rrCfg.rowLabel || 'Row'} ${i + 1}`;
+          if (!names.includes(n)) names.push(n);
+        }));
+        names.forEach(n => (rrCfg.rowFields || []).filter(f => f.key !== u).forEach(f => rrCols.push({ n, f })));
+      }
+      const rrValues = e => {
+        const byName = {};
+        rrNormalise(e).forEach((r, i) => { byName[rrCfg.uniqueKey && r[rrCfg.uniqueKey] ? String(r[rrCfg.uniqueKey]) : `${rrCfg.rowLabel || 'Row'} ${i + 1}`] = r; });
+        return rrCols.map(({ n, f }) => { const v = byName[n] && byName[n][f.key]; return v == null ? '' : String(v); });
+      };
+      const rows = [(lead || []).concat(cols.map(f => f.label), rrCols.map(({ n, f }) => n + ' – ' + f.label),
+        submitFlow ? ['Submission', 'Status'] : ['Status'], stageHead, finHead)];
       filteredEntries().forEach(e => {
         const tail = e.inSpec === null || e.inSpec === undefined ? '' : (e.inSpec ? 'OK' : 'DEVIATION');
         const stageCols = !prog ? [] : (isSubmitted(e)
           ? [stageNoOf(e), stageStatusOf(e), e.stage && typeof e.stage.signoffRequired === 'boolean' ? String(e.stage.signoffRequired) : '']
           : ['', '', '']);
         const finCols = !finOn ? [] : [(e.financeRep && e.financeRep.by) || '', (e.financeRep && e.financeRep.date) || ''];
-        rows.push(cols.map(f => { const val = valueFor(e, f); return val == null ? '' : String(val); })
-          .concat(submitFlow ? [isSubmitted(e) ? 'Submitted' : 'Draft', tail] : [tail], stageCols, finCols));
+        rows.push((lead ? leadOf(e) : []).concat(
+          cols.map(f => { const val = valueFor(e, f); return val == null ? '' : Array.isArray(val) ? val.join('; ') : String(val); }),
+          rrCfg ? rrValues(e) : [],
+          submitFlow ? [isSubmitted(e) ? 'Submitted' : 'Draft', tail] : [tail], stageCols, finCols));
       });
-      const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+      // UTF-8 BOM and CRLF, so Excel opens it with °C and the like intact.
+      const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
       download(new Blob([csv], { type: 'text/csv' }), safeKey(title) + '.csv');
     }
 

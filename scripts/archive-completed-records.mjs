@@ -93,6 +93,135 @@ const already = new Map();   // "<recordKey>|<label>" -> content hash + revision
 for (const e of readIndex(root)) if (e.type === 'completed-record') already.set(e.key + '|' + e.label, (e.sha256 || '') + '|' + e.revision);
 
 let archived = 0, unchanged = 0, failed = 0, entriesTotal = 0, csvWritten = 0;
+
+// ---- one-file CSV ----------------------------------------------------------------------------------------------------
+// A list of row objects, or that list saved as JSON text.
+const rowList = (x) => {
+  if (typeof x === 'string' && /^\s*\[/.test(x)) { try { x = JSON.parse(x); } catch { return null; } }
+  return Array.isArray(x) && x.length && x.every((r) => r && typeof r === 'object' && !Array.isArray(r)) ? x : null;
+};
+// One cell = one value: a list of plain values (multi-select) is joined with "; ".
+const cellOf = (v) => (Array.isArray(v) && v.every((x) => x == null || typeof x !== 'object') ? v.filter((x) => x != null && x !== '').join('; ') : v);
+const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+
+function writeRecordCsv(recordKey, all) {
+  const cfg = loadRecordConfig(recordKey) || {};
+  const labels = fieldLabels(cfg);
+  const order = Object.keys(labels);
+  const rank = (k) => (order.indexOf(k) === -1 ? order.length : order.indexOf(k));
+  const byForm = (a, b) => rank(a) - rank(b);
+  const rosterCfgs = [...(cfg.roster ? [cfg.roster] : []), ...(Array.isArray(cfg.rosters) ? cfg.rosters : [])];
+  const keyOf = (c) => (c && typeof c === 'object' ? c.key : c);
+
+  // How the rows of one list are told apart: a name per row -> columns; no name -> one line per row.
+  const specFor = (source) => {
+    if (source.kind === 'value') {
+      const rr = cfg.repeatingRows || {};
+      const u = keyOf(rr.uniqueKey);
+      const opts = ((rr.rowFields || []).find((f) => f.key === u) || {}).options || [];
+      return { title: rr.rowLabel || labels[source.key] || source.key, nameKey: u, opts, named: !!(u && opts.length), rowTitle: rr.rowLabel || 'Row' };
+    }
+    const rc = (source.key ? rosterCfgs.find((r) => r.key === source.key) : null) || rosterCfgs[source.index] || rosterCfgs[0] || {};
+    const named = !!(rc.fixedRows || rc.fixedGroups);   // a fixed set of rows; anything else is an open-ended list
+    const nameKey = rc.fixedGroups ? keyOf(rc.binIdColumn) || null : null;
+    return { title: rc.title || 'Rows', nameKey, opts: [], named, rowTitle: rc.rowTitle || 'Row', withTitle: false };
+  };
+  // Every list in an entry: the record forms' roster(s), and any field whose value is a list of rows (monitoring logs).
+  const listsOf = (entry) => {
+    const out = [];
+    if (Array.isArray(entry.roster)) out.push({ kind: 'roster', key: null, index: 0, list: entry.roster });
+    else if (entry.rosters && typeof entry.rosters === 'object') Object.entries(entry.rosters).forEach(([k, l], i) => { if (Array.isArray(l)) out.push({ kind: 'roster', key: k, index: i, list: l }); });
+    for (const [k, x] of Object.entries(entry.values || {})) { const l = rowList(x); if (l) out.push({ kind: 'value', key: k, list: l }); }
+    return out;
+  };
+  const sourceId = (s) => s.kind + ':' + (s.key || s.index);
+
+  // First pass: which plain fields, which named groups (and their fields), which list fields.
+  const plainKeys = [], listValueKeys = new Set();
+  const groups = new Map();      // "<sourceId>|<name>" -> { name, src, keys:Set, firstSeen }
+  let lineSource = null;         // the one open-ended list that becomes lines
+  let lineTitle = '';
+  const lineKeys = [];
+  const named = (spec, r, i) => {
+    if (spec.nameKey && r[spec.nameKey] != null && String(r[spec.nameKey]).trim() !== '') return (spec.withTitle ? spec.rowTitle + ' ' : '') + String(r[spec.nameKey]).trim();
+    return spec.rowTitle + ' ' + (i + 1);
+  };
+  const namesIn = (spec, list) => {   // same name twice in one entry -> "Chiller 1 (2)"
+    const seen = {};
+    return list.map((r, i) => { const n = named(spec, r || {}, i); seen[n] = (seen[n] || 0) + 1; return seen[n] > 1 ? n + ' (' + seen[n] + ')' : n; });
+  };
+  let seq = 0;
+  for (const { entry } of all) {
+    for (const [k, x] of Object.entries(entry.values || {})) { if (rowList(x)) listValueKeys.add(k); else if (!plainKeys.includes(k)) plainKeys.push(k); }
+    for (const src of listsOf(entry)) {
+      const spec = specFor(src);
+      if (!spec.named && (!lineSource || lineSource === sourceId(src))) {
+        lineSource = sourceId(src);
+        lineTitle = String(spec.title || 'Line').split(/\s+[—(-]\s*/)[0].trim();   // "Staff members — one row per..." -> "Staff members"
+        for (const r of src.list) for (const k of Object.keys(r || {})) if (!lineKeys.includes(k)) lineKeys.push(k);
+        continue;
+      }
+      const names = spec.named ? namesIn(spec, src.list) : src.list.map((_, i) => 'Row ' + (i + 1));
+      src.list.forEach((r, i) => {
+        const gk = sourceId(src) + '|' + names[i];
+        if (!groups.has(gk)) groups.set(gk, { name: names[i], src: sourceId(src), spec, keys: new Set(), first: seq++ });
+        for (const k of Object.keys(r || {})) if (k !== spec.nameKey) groups.get(gk).keys.add(k);
+      });
+    }
+  }
+  const plain = plainKeys.filter((k) => !listValueKeys.has(k)).sort(byForm);
+  lineKeys.sort(byForm);
+  // Group order: the form's own list of names (Chiller 1, Chiller 2, Freezer), else natural order (Steam 2 before 10).
+  const groupList = [...groups.values()].sort((a, b) => {
+    if (a.src !== b.src) return a.first - b.first;
+    const ia = a.spec.opts.indexOf(a.name), ib = b.spec.opts.indexOf(b.name);
+    if (ia !== -1 || ib !== -1) return (ia === -1 ? 1e9 : ia) - (ib === -1 ? 1e9 : ib);
+    return natural(a.name, b.name);
+  });
+  const groupCols = groupList.flatMap((g) => [...g.keys].sort(byForm).map((k) => ({ g, k })));
+
+  // Headers: the field's label; the key is added only where two columns would otherwise read the same.
+  // Job number comes from the form's own field when it has one (one column, not two).
+  const ownJob = plain.indexOf('jobNo');
+  if (ownJob > 0) plain.unshift(plain.splice(ownJob, 1)[0]);
+  const base = ['Submission id', 'Date', 'Time', ...(ownJob === -1 ? ['Job number'] : []), 'Status', 'Completed by', 'Verified by', 'Verified date'];
+  const lab = (k) => labels[k] || k;
+  // [text, key]: the key is added to a header only where two columns would otherwise read the same.
+  const cols = [
+    ...base.map((h) => [h, null]),
+    ...plain.map((k) => [lab(k), k]),
+    ...groupCols.map(({ g, k }) => [g.name + ' – ' + lab(k), k]),
+    ...(lineSource ? [['Line no.', null], ...lineKeys.map((k) => [lab(k), k])] : []),
+  ];
+  // A line column named like an entry column (a job number on the entry and on each crate): "Crates – Job number".
+  const entryNames = new Set(cols.slice(0, cols.length - (lineSource ? lineKeys.length : 0)).map(([h]) => h));
+  if (lineSource) for (let i = cols.length - lineKeys.length; i < cols.length; i++) if (entryNames.has(cols[i][0])) cols[i][0] = lineTitle + ' – ' + cols[i][0];
+  const count = {};
+  for (const [h] of cols) count[h] = (count[h] || 0) + 1;
+  const header = cols.map(([h, k]) => (count[h] > 1 && k ? h + ' [' + k + ']' : h));
+
+  const body = [];
+  for (const { entry, day, time, jobNo } of all) {
+    const v = entry.values || {}, ver = entry.verification || {}, by = entry.completedBy || {};
+    const cells = new Map();
+    let lines = [];
+    for (const src of listsOf(entry)) {
+      const spec = specFor(src);
+      if (sourceId(src) === lineSource) { lines = src.list; continue; }
+      const names = spec.named ? namesIn(spec, src.list) : src.list.map((_, i) => 'Row ' + (i + 1));
+      src.list.forEach((r, i) => { for (const [k, x] of Object.entries(r || {})) cells.set(sourceId(src) + '|' + names[i] + '|' + k, x); });
+    }
+    const head = [entry.id, day, time, ...(ownJob === -1 ? [jobNo || ''] : []), entry.status, typeof by === 'object' ? (by.by || '') : by, ver.verifiedBy || '', ver.verifiedDate || '',
+      ...plain.map((k) => cellOf(v[k])), ...groupCols.map(({ g, k }) => cellOf(cells.get(g.src + '|' + g.name + '|' + k)))];
+    if (!lineSource) { body.push(head); continue; }
+    if (!lines.length) body.push([...head, '', ...lineKeys.map(() => '')]);
+    lines.forEach((r, i) => body.push([...head, i + 1, ...lineKeys.map((k) => cellOf((r || {})[k]))]));
+  }
+  if (writeCsv(recordKey, header, body) === 'written') csvWritten++;
+  // The old second file (<recordKey>_rows.csv) is replaced by the one file above.
+  try { fs.unlinkSync(path.join(root, 'csv', safeSegment(recordKey + '_rows') + '.csv')); } catch {}
+}
+
 if (!dryRun) beginBatch();
 try {
   for (const { recordKey } of defs) {
@@ -123,11 +252,13 @@ try {
       all.push({ entry, day, jobNo });
     }
 
-    // csv/<recordKey>.csv: one row per submission, one column per field. Repeating rows go to csv/<recordKey>_rows.csv,
-    // one line per row: the roster(s) of the record forms (steams, crates, ...) and any field whose value is a list of
-    // rows (the monitoring logs keep theirs in values, e.g. the chiller log's `readings`). Every column is kept, even one
-    // that is empty throughout (Job number on the logs), so the layout stays fixed. Only on a full run, so a filtered
-    // run never leaves a partial file behind.
+    // csv/<recordKey>.csv: ONE file per record, nothing packed into one cell. One line per submission, with:
+    //  - repeated readings from a FIXED set of names (the chiller log's Chiller 1 / Chiller 2 / Freezer, fixed rows or
+    //    bin groups) spread into their own columns, e.g. "Chiller 1 – Dial temp", "Chiller 2 – Dial temp";
+    //  - an open-ended list (pots, steams, baskets, crates, staff members, attendees...) one line per item instead,
+    //    the submission's details repeated on each line, so the file never grows hundreds of columns wide.
+    // Every column is kept, even one empty throughout (Job number on the logs), so the layout stays fixed. Only on a full
+    // run, so a filtered run never leaves a partial file behind.
     if (!dryRun && !since && !verifiedOnly && all.length) {
       // Time of day the entry was submitted (SAST, HH:MM), so several entries on one day can be told apart. Blank for
       // imported entries: their stamp is made up (the workbook import puts 08:00 on every day), not a reading time.
@@ -140,40 +271,7 @@ try {
       };
       for (const a of all) a.time = timeOf(a.entry);
       all.sort((a, b) => (a.day + a.time + a.entry.id).localeCompare(b.day + b.time + b.entry.id));
-      const labels = fieldLabels(loadRecordConfig(recordKey) || {});
-      const head = (k) => (labels[k] && labels[k] !== k ? labels[k] + ' [' + k + ']' : k);
-      const section = (k) => labels[k] || k;
-      // A list of row objects, or that list saved as JSON text.
-      const rowList = (x) => {
-        if (typeof x === 'string' && /^\s*\[/.test(x)) { try { x = JSON.parse(x); } catch { return null; } }
-        return Array.isArray(x) && x.length && x.every((r) => r && typeof r === 'object' && !Array.isArray(r)) ? x : null;
-      };
-      const valueKeys = [], listKeys = new Set(), rowKeys = [], rosterRows = [];
-      for (const { entry } of all) for (const [k, x] of Object.entries(entry.values || {})) {
-        if (rowList(x)) listKeys.add(k);
-        if (!valueKeys.includes(k)) valueKeys.push(k);
-      }
-      // Columns in the form's own field order; keys the form no longer has go last, in the order first seen.
-      const order = Object.keys(labels);
-      const rank = (k) => (order.indexOf(k) === -1 ? order.length : order.indexOf(k));
-      const byForm = (a, b) => rank(a) - rank(b);
-      const plainKeys = valueKeys.filter((k) => !listKeys.has(k)).sort(byForm);
-      const addRows = (entry, day, time, jobNo, rk, list) => list.forEach((r, i) => {
-        if (!r || typeof r !== 'object') return;
-        for (const k of Object.keys(r)) if (!rowKeys.includes(k)) rowKeys.push(k);
-        rosterRows.push({ id: entry.id, day, time, jobNo, rk, i: i + 1, r });
-      });
-      const rows = all.map(({ entry, day, time, jobNo }) => {
-        const v = entry.values || {}, ver = entry.verification || {}, by = entry.completedBy || {};
-        const rosters = Array.isArray(entry.roster) ? { roster: entry.roster } : (entry.rosters && typeof entry.rosters === 'object' ? entry.rosters : {});
-        for (const [rk, list] of Object.entries(rosters)) if (Array.isArray(list)) addRows(entry, day, time, jobNo, rk, list);
-        for (const k of listKeys) { const list = rowList(v[k]); if (list) addRows(entry, day, time, jobNo, section(k), list); }
-        return [entry.id, day, time, jobNo || '', entry.status, typeof by === 'object' ? (by.by || '') : by, ver.verifiedBy || '', ver.verifiedDate || '', ...plainKeys.map((k) => v[k])];
-      });
-      rowKeys.sort(byForm);
-      if (writeCsv(recordKey, ['Submission id', 'Date', 'Time', 'Job number', 'Status', 'Completed by', 'Verified by', 'Verified date', ...plainKeys.map(head)], rows) === 'written') csvWritten++;
-      if (rosterRows.length && writeCsv(recordKey + '_rows', ['Submission id', 'Date', 'Time', 'Job number', 'Section', 'Row no.', ...rowKeys.map(head)],
-        rosterRows.map((x) => [x.id, x.day, x.time, x.jobNo || '', x.rk, x.i, ...rowKeys.map((k) => x.r[k])])) === 'written') csvWritten++;
+      writeRecordCsv(recordKey, all);
     }
 
     let n = 0;
