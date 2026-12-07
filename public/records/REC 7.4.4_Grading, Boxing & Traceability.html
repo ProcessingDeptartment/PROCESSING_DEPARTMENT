@@ -197,11 +197,28 @@
     $('fGrade').value = cur;
   }
 
+  // Export CSV: one value per cell (the rule every CSV follows). A blended box gets one row per job (Line no. = its
+  // position), the box's own columns repeated; the shipment is split into its parts; numbers stay numbers (blank, not
+  // '?', when missing).
   function csv() {
-    var q = function (s) { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    var lines = [COLS.map(function (c) { return q(c.h); }).join(',')];
-    VIEW.forEach(function (b) { lines.push(COLS.map(function (c) { return q(c.csv ? c.csv(b) : (c.v(b) == null ? '' : c.v(b))); }).join(',')); });
-    var blob = new Blob(['?' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var q = function (s) { s = String(s == null ? '' : s); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    var num = function (n) { return n == null || n === '' ? '' : Number(n).toFixed(2); };
+    var head = ['Bin / box code', 'Size grade', 'Line no.', 'Job number', 'Job weight (kg)', 'Graded (kg)', 'Date graded',
+      'Nett (kg) (7.4.5)', 'Balance (kg)', 'Inspected', 'Approved', 'NRCS AG code', 'Shipment customer', 'Shipment flight',
+      'Airway bill no.', 'ETD', 'Export invoice no.', 'Status', 'Source draft'];
+    var lines = [head.map(q).join(',')];
+    VIEW.forEach(function (b) {
+      var s = b.shipment || {};
+      var box = function (i, j) {
+        return [b.boxCode, b.sizeGrade, j ? i + 1 : '', j ? j.jobNo : '', j ? num(j.weightKg) : '', num(b.gradedKg), b.dateGraded,
+          num(b.nettKg), b.balanceKg == null ? '' : b.balanceKg, b.inspection ? 'Yes' : 'No',
+          b.inspection ? (b.inspection.approved ? 'Yes' : 'No') : '', b.agCode, s.customer, s.flight, s.airwaybillNr, s.etd,
+          b.exportInvoiceNo, b.status, b.fromDraft ? 'Yes' : 'No'];
+      };
+      var jobs = Array.isArray(b.jobs) && b.jobs.length ? b.jobs : [null];
+      jobs.forEach(function (j, i) { lines.push(box(i, j).map(q).join(',')); });
+    });
+    var blob = new Blob([String.fromCharCode(0xFEFF) + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'REC-7.4.4-' + new Date().toISOString().slice(0, 10) + '.csv';

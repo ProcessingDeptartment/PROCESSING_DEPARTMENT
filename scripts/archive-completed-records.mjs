@@ -33,8 +33,9 @@ if (since && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(since)) { console.error('--sin
 if (opt('--archive-out')) process.env.ARCHIVE_OUT = opt('--archive-out');   // before archive-writer resolves the root
 
 const require = createRequire(import.meta.url);
-const { archiveRoot, readIndex, safeSegment, beginBatch, endBatch, writeCsv, fieldLabels } = require('./archive-writer.js');
+const { archiveRoot, readIndex, safeSegment, beginBatch, endBatch, writeCsv } = require('./archive-writer.js');
 const { archiveSubmissions, jobNoOf, loadRecordConfig, configForDay } = require('../src/archive-completed-record.js');
+const CsvLayout = require('../public/lib/csv-layout.js');   // the one CSV layout (Export CSV buttons use it too)
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const subTable = (recordKey) => 'sub_' + recordKey.replace(/-/g, '_');
@@ -94,130 +95,30 @@ for (const e of readIndex(root)) if (e.type === 'completed-record') already.set(
 
 let archived = 0, unchanged = 0, failed = 0, entriesTotal = 0, csvWritten = 0;
 
-// ---- one-file CSV ----------------------------------------------------------------------------------------------------
-// A list of row objects, or that list saved as JSON text.
-const rowList = (x) => {
-  if (typeof x === 'string' && /^\s*\[/.test(x)) { try { x = JSON.parse(x); } catch { return null; } }
-  return Array.isArray(x) && x.length && x.every((r) => r && typeof r === 'object' && !Array.isArray(r)) ? x : null;
+// ---- CSV: the shared layout ----------------------------------------------------------------------------------------
+// Time of day the entry was submitted (SAST, HH:MM). Blank for imported entries: their stamp is made up (the workbook
+// import puts 08:00 on every day), not a reading time.
+const timeOfEntry = (e) => {
+  if (/import/.test(String(e.source || ''))) return '';
+  return CsvLayout.timeOf(e.submittedAt != null && e.submittedAt !== '' ? e.submittedAt : e.createdAt);
 };
-// One cell = one value: a list of plain values (multi-select) is joined with "; ".
-const cellOf = (v) => (Array.isArray(v) && v.every((x) => x == null || typeof x !== 'object') ? v.filter((x) => x != null && x !== '').join('; ') : v);
-const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
 
 function writeRecordCsv(recordKey, all) {
   const cfg = loadRecordConfig(recordKey) || {};
-  const labels = fieldLabels(cfg);
-  const order = Object.keys(labels);
-  const rank = (k) => (order.indexOf(k) === -1 ? order.length : order.indexOf(k));
-  const byForm = (a, b) => rank(a) - rank(b);
-  const rosterCfgs = [...(cfg.roster ? [cfg.roster] : []), ...(Array.isArray(cfg.rosters) ? cfg.rosters : [])];
-  const keyOf = (c) => (c && typeof c === 'object' ? c.key : c);
-
-  // How the rows of one list are told apart: a name per row -> columns; no name -> one line per row.
-  const specFor = (source) => {
-    if (source.kind === 'value') {
-      const rr = cfg.repeatingRows || {};
-      const u = keyOf(rr.uniqueKey);
-      const opts = ((rr.rowFields || []).find((f) => f.key === u) || {}).options || [];
-      return { title: rr.rowLabel || labels[source.key] || source.key, nameKey: u, opts, named: !!(u && opts.length), rowTitle: rr.rowLabel || 'Row' };
-    }
-    const rc = (source.key ? rosterCfgs.find((r) => r.key === source.key) : null) || rosterCfgs[source.index] || rosterCfgs[0] || {};
-    const named = !!(rc.fixedRows || rc.fixedGroups);   // a fixed set of rows; anything else is an open-ended list
-    const nameKey = rc.fixedGroups ? keyOf(rc.binIdColumn) || null : null;
-    return { title: rc.title || 'Rows', nameKey, opts: [], named, rowTitle: rc.rowTitle || 'Row', withTitle: false };
-  };
-  // Every list in an entry: the record forms' roster(s), and any field whose value is a list of rows (monitoring logs).
-  const listsOf = (entry) => {
-    const out = [];
-    if (Array.isArray(entry.roster)) out.push({ kind: 'roster', key: null, index: 0, list: entry.roster });
-    else if (entry.rosters && typeof entry.rosters === 'object') Object.entries(entry.rosters).forEach(([k, l], i) => { if (Array.isArray(l)) out.push({ kind: 'roster', key: k, index: i, list: l }); });
-    for (const [k, x] of Object.entries(entry.values || {})) { const l = rowList(x); if (l) out.push({ kind: 'value', key: k, list: l }); }
-    return out;
-  };
-  const sourceId = (s) => s.kind + ':' + (s.key || s.index);
-
-  // First pass: which plain fields, which named groups (and their fields), which list fields.
-  const plainKeys = [], listValueKeys = new Set();
-  const groups = new Map();      // "<sourceId>|<name>" -> { name, src, keys:Set, firstSeen }
-  let lineSource = null;         // the one open-ended list that becomes lines
-  let lineTitle = '';
-  const lineKeys = [];
-  const named = (spec, r, i) => {
-    if (spec.nameKey && r[spec.nameKey] != null && String(r[spec.nameKey]).trim() !== '') return (spec.withTitle ? spec.rowTitle + ' ' : '') + String(r[spec.nameKey]).trim();
-    return spec.rowTitle + ' ' + (i + 1);
-  };
-  const namesIn = (spec, list) => {   // same name twice in one entry -> "Chiller 1 (2)"
-    const seen = {};
-    return list.map((r, i) => { const n = named(spec, r || {}, i); seen[n] = (seen[n] || 0) + 1; return seen[n] > 1 ? n + ' (' + seen[n] + ')' : n; });
-  };
-  let seq = 0;
-  for (const { entry } of all) {
-    for (const [k, x] of Object.entries(entry.values || {})) { if (rowList(x)) listValueKeys.add(k); else if (!plainKeys.includes(k)) plainKeys.push(k); }
-    for (const src of listsOf(entry)) {
-      const spec = specFor(src);
-      if (!spec.named && (!lineSource || lineSource === sourceId(src))) {
-        lineSource = sourceId(src);
-        lineTitle = String(spec.title || 'Line').split(/\s+[—(-]\s*/)[0].trim();   // "Staff members — one row per..." -> "Staff members"
-        for (const r of src.list) for (const k of Object.keys(r || {})) if (!lineKeys.includes(k)) lineKeys.push(k);
-        continue;
-      }
-      const names = spec.named ? namesIn(spec, src.list) : src.list.map((_, i) => 'Row ' + (i + 1));
-      src.list.forEach((r, i) => {
-        const gk = sourceId(src) + '|' + names[i];
-        if (!groups.has(gk)) groups.set(gk, { name: names[i], src: sourceId(src), spec, keys: new Set(), first: seq++ });
-        for (const k of Object.keys(r || {})) if (k !== spec.nameKey) groups.get(gk).keys.add(k);
-      });
-    }
-  }
-  const plain = plainKeys.filter((k) => !listValueKeys.has(k)).sort(byForm);
-  lineKeys.sort(byForm);
-  // Group order: the form's own list of names (Chiller 1, Chiller 2, Freezer), else natural order (Steam 2 before 10).
-  const groupList = [...groups.values()].sort((a, b) => {
-    if (a.src !== b.src) return a.first - b.first;
-    const ia = a.spec.opts.indexOf(a.name), ib = b.spec.opts.indexOf(b.name);
-    if (ia !== -1 || ib !== -1) return (ia === -1 ? 1e9 : ia) - (ib === -1 ? 1e9 : ib);
-    return natural(a.name, b.name);
+  const list = all.map(({ entry, day, jobNo }) => ({ entry, day, jobNo, time: timeOfEntry(entry) }))
+    .sort((a, b) => (a.day + a.time + a.entry.id).localeCompare(b.day + b.time + b.entry.id));
+  const meta = new Map(list.map((x) => [x.entry, x]));
+  const { header, rows, guide } = CsvLayout.build(cfg, list.map((x) => x.entry), {
+    record: cfg.docCode || recordKey,
+    dateOf: (e) => meta.get(e).day,
+    timeOf: (e) => meta.get(e).time,
+    jobNoOf: (e) => meta.get(e).jobNo || '',
+    statusOf: (e) => e.status,
+    completedByOf: (e) => (e.completedBy && typeof e.completedBy === 'object' ? e.completedBy.by || '' : e.completedBy || ''),
+    verificationOf: (e) => e.verification || {},
   });
-  const groupCols = groupList.flatMap((g) => [...g.keys].sort(byForm).map((k) => ({ g, k })));
-
-  // Headers: the field's label; the key is added only where two columns would otherwise read the same.
-  // Job number comes from the form's own field when it has one (one column, not two).
-  const ownJob = plain.indexOf('jobNo');
-  if (ownJob > 0) plain.unshift(plain.splice(ownJob, 1)[0]);
-  const base = ['Submission id', 'Date', 'Time', ...(ownJob === -1 ? ['Job number'] : []), 'Status', 'Completed by', 'Verified by', 'Verified date'];
-  const lab = (k) => labels[k] || k;
-  // [text, key]: the key is added to a header only where two columns would otherwise read the same.
-  const cols = [
-    ...base.map((h) => [h, null]),
-    ...plain.map((k) => [lab(k), k]),
-    ...groupCols.map(({ g, k }) => [g.name + ' – ' + lab(k), k]),
-    ...(lineSource ? [['Line no.', null], ...lineKeys.map((k) => [lab(k), k])] : []),
-  ];
-  // A line column named like an entry column (a job number on the entry and on each crate): "Crates – Job number".
-  const entryNames = new Set(cols.slice(0, cols.length - (lineSource ? lineKeys.length : 0)).map(([h]) => h));
-  if (lineSource) for (let i = cols.length - lineKeys.length; i < cols.length; i++) if (entryNames.has(cols[i][0])) cols[i][0] = lineTitle + ' – ' + cols[i][0];
-  const count = {};
-  for (const [h] of cols) count[h] = (count[h] || 0) + 1;
-  const header = cols.map(([h, k]) => (count[h] > 1 && k ? h + ' [' + k + ']' : h));
-
-  const body = [];
-  for (const { entry, day, time, jobNo } of all) {
-    const v = entry.values || {}, ver = entry.verification || {}, by = entry.completedBy || {};
-    const cells = new Map();
-    let lines = [];
-    for (const src of listsOf(entry)) {
-      const spec = specFor(src);
-      if (sourceId(src) === lineSource) { lines = src.list; continue; }
-      const names = spec.named ? namesIn(spec, src.list) : src.list.map((_, i) => 'Row ' + (i + 1));
-      src.list.forEach((r, i) => { for (const [k, x] of Object.entries(r || {})) cells.set(sourceId(src) + '|' + names[i] + '|' + k, x); });
-    }
-    const head = [entry.id, day, time, ...(ownJob === -1 ? [jobNo || ''] : []), entry.status, typeof by === 'object' ? (by.by || '') : by, ver.verifiedBy || '', ver.verifiedDate || '',
-      ...plain.map((k) => cellOf(v[k])), ...groupCols.map(({ g, k }) => cellOf(cells.get(g.src + '|' + g.name + '|' + k)))];
-    if (!lineSource) { body.push(head); continue; }
-    if (!lines.length) body.push([...head, '', ...lineKeys.map(() => '')]);
-    lines.forEach((r, i) => body.push([...head, i + 1, ...lineKeys.map((k) => cellOf((r || {})[k]))]));
-  }
-  if (writeCsv(recordKey, header, body) === 'written') csvWritten++;
+  if (writeCsv(recordKey, header, rows) === 'written') csvWritten++;
+  if (writeCsv(recordKey + '_columns', guide[0], guide.slice(1)) === 'written') csvWritten++;
   // The old second file (<recordKey>_rows.csv) is replaced by the one file above.
   try { fs.unlinkSync(path.join(root, 'csv', safeSegment(recordKey + '_rows') + '.csv')); } catch {}
 }
@@ -252,27 +153,9 @@ try {
       all.push({ entry, day, jobNo });
     }
 
-    // csv/<recordKey>.csv: ONE file per record, nothing packed into one cell. One line per submission, with:
-    //  - repeated readings from a FIXED set of names (the chiller log's Chiller 1 / Chiller 2 / Freezer, fixed rows or
-    //    bin groups) spread into their own columns, e.g. "Chiller 1 – Dial temp", "Chiller 2 – Dial temp";
-    //  - an open-ended list (pots, steams, baskets, crates, staff members, attendees...) one line per item instead,
-    //    the submission's details repeated on each line, so the file never grows hundreds of columns wide.
-    // Every column is kept, even one empty throughout (Job number on the logs), so the layout stays fixed. Only on a full
-    // run, so a filtered run never leaves a partial file behind.
-    if (!dryRun && !since && !verifiedOnly && all.length) {
-      // Time of day the entry was submitted (SAST, HH:MM), so several entries on one day can be told apart. Blank for
-      // imported entries: their stamp is made up (the workbook import puts 08:00 on every day), not a reading time.
-      const timeOf = (e) => {
-        if (/import/.test(String(e.source || ''))) return '';
-        const v = e.submittedAt != null && e.submittedAt !== '' ? e.submittedAt : e.createdAt;
-        if (v == null || v === '') return '';
-        const d = new Date(typeof v === 'string' && /^[0-9]+$/.test(v) ? Number(v) : v);
-        return isNaN(d) ? '' : new Date(d.getTime() + 2 * 3600 * 1000).toISOString().slice(11, 16);
-      };
-      for (const a of all) a.time = timeOf(a.entry);
-      all.sort((a, b) => (a.day + a.time + a.entry.id).localeCompare(b.day + b.time + b.entry.id));
-      writeRecordCsv(recordKey, all);
-    }
+    // csv/<recordKey>.csv + csv/<recordKey>_columns.csv: the shared layout in public/lib/csv-layout.js (the Export CSV
+    // buttons use the same one). Only on a full run, so a filtered run never leaves a partial file behind.
+    if (!dryRun && !since && !verifiedOnly && all.length) writeRecordCsv(recordKey, all);
 
     let n = 0;
     for (const g of groups.values()) {

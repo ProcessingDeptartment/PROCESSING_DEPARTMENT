@@ -106,7 +106,7 @@ async function pass() {
 async function main() {
   if (!KEY || !ROOT) { console.error('ARCHIVE_API_KEY and ARCHIVE_ROOT must be set (scripts/.env).'); process.exit(1); }
   if (ON_REQUEST) {
-    log(`Image archive agent started: ${API_BASE} → ${ROOT}, archiving when "Archive now" is pressed (checks every ${REQUEST_POLL_MS / 1000}s)`);
+    log(`Image archive agent started: ${API_BASE} -> ${ROOT}, archiving when "Archive now" is pressed (checks every ${REQUEST_POLL_MS / 1000}s)`);
     for (;;) {
       try {
         const r = await api('GET', '/api/images/archive-request');
@@ -118,7 +118,7 @@ async function main() {
       await new Promise((res) => setTimeout(res, REQUEST_POLL_MS));
     }
   }
-  log(`Image archive agent started: ${API_BASE} → ${ROOT}, every ${POLL_MS / 1000}s`);
+  log(`Image archive agent started: ${API_BASE} -> ${ROOT}, ${ONCE ? "one pass" : `every ${POLL_MS / 1000}s`}`);
   for (;;) {
     try { const n = await pass(); if (n) log(`Pass done: ${n} archived`); }
     catch (e) { log(`Poll failed: ${e.message}`); }

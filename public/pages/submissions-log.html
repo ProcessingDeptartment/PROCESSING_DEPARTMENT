@@ -783,9 +783,10 @@
     const rows = filtered();
     const head = ['Job / Ref', 'Record', 'Activity date', 'Submission date', 'Status', 'Completed by', 'Verified by', 'Doc no', 'Record key', 'Entry id'];
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const body = rows.map((e) => [e.ref, (e.docNo ? e.docNo + ' — ' : '') + e.name, e.entryDate, fmtWhen(e.ts), e.status, e.who, e.verifiedBy, e.docNo, e.recordKey, e.entryId].map(q).join(','));
-    const csv = [head.map(q).join(',')].concat(body).join('\r\n');
-    const blob = new Blob(['?' + csv], { type: 'text/csv;charset=utf-8;' });
+    // One value per cell: the record's name alone (its doc no has its own column).
+    const body = rows.map((e) => [e.ref, e.name, e.entryDate, fmtWhen(e.ts), e.status, e.who, e.verifiedBy, e.docNo, e.recordKey, e.entryId].map(q).join(','));
+    const csv = [head.map(q).join(',')].concat(body).join('\r\n') + '\r\n';
+    const blob = new Blob([String.fromCharCode(0xFEFF) + csv], { type: 'text/csv;charset=utf-8;' });   // UTF-8 BOM so Excel keeps — and °C
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = 'submissions-verifications-' + dayOf(Date.now()) + '.csv';

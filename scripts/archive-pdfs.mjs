@@ -416,7 +416,10 @@ if (skippedDeleted) console.log('entries deleted from the database, no PDF made:
         } catch { groupIds = []; }
         const groupEntries = groupIds.map((id) => allById.get(id)).filter(Boolean);
         const payload = groupEntries.length ? groupEntries : (allById.has(printId) ? [allById.get(printId)] : null);
-        if (payload) entryCache.set(prefix + rk + ':' + printId, JSON.stringify({ key: prefix + rk, value: JSON.stringify(payload) }));
+        // Serve it under both keys: the print page picks its engine from the archived template revision, which can
+        // differ from where the data lives today (lha-water-monitoring: an older revision is a log, the data is formrecord:).
+        // The key the data was found under always wins over a copy made for the other key.
+        if (payload) for (const p of ['formrecord:', 'monitoring_log:']) if (p === prefix || !entryCache.has(p + rk + ':' + printId)) entryCache.set(p + rk + ':' + printId, JSON.stringify({ key: p + rk, value: JSON.stringify(payload) }));
       }
     }
   }

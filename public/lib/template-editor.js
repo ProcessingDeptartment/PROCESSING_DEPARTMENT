@@ -540,7 +540,7 @@
   // Specifications page when a QA Manager adds a new spec item. Returns { ok, reason?, entryKey? }.
   async function addSpecItem(o) {
     const def = window.FacilityApi && window.FacilityApi.recordDef ? await window.FacilityApi.recordDef(o.recordKey) : null;
-    if (!def || !def.entryFields || def.customBody) return { ok: false, reason: 'unsupported' };
+    if (!def || !(def.entryFields || def.repeatingRows) || def.customBody) return { ok: false, reason: 'unsupported' };
     const existing = await load(o.recordKey);
     const base = existing && existing.engine === 'monitoring-log' ? existing : def;
     const entryFields = JSON.parse(JSON.stringify(base.entryFields || def.entryFields || []));

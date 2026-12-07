@@ -1207,6 +1207,41 @@
       return (byKey && (byKey.min != null || byKey.max != null)) ? byKey : null;
     }
 
+    // Repeating rows whose unit has its own spec. The chiller log's Freezer row is judged against the freezer spec
+    // (specFields freezerTemp), not the chiller's 0-10 °C: its dial reading by default, or any field's
+    // rowField.specKeyBy { field, map: { <unit>: <specKey> } }. The chiller limits in ncThresholds (product temp
+    // 0-10 °C) do not apply to such a row. A blank reading never fails.
+    const FREEZER_SPEC_BY = { field: 'chillerUnit', map: { Freezer: 'freezerTemp' } };
+    const isChillerLog = () => !!(config.repeatingRows && config.repeatingRows.uniqueKey === 'chillerUnit'
+      && (config.specFields || []).some(s => s.key === 'freezerTemp'));
+    function rowSpecKeyBy(field) {
+      if (field.specKeyBy) return field.specKeyBy;
+      return isChillerLog() && field.key === 'dialTemp' ? FREEZER_SPEC_BY : null;
+    }
+    function altSpecKeyOf(field, row) {
+      const by = rowSpecKeyBy(field);
+      return by && row ? ((by.map && by.map[String(row[by.field] || '')]) || null) : null;
+    }
+    function rangeByKey(k) {
+      const sf = (config.specFields || []).find(s => s.key === k);
+      for (const s of [sf && sf.spec, specFor(k), sf]) if (s && (s.min != null || s.max != null)) return { min: s.min, max: s.max };
+      return null;
+    }
+    function rowRangeOf(field, row) {
+      const k = altSpecKeyOf(field, row);
+      return k ? rangeByKey(k) : rangeOf(field);
+    }
+    function rowHasOwnSpec(row) {
+      if (!row) return false;
+      if (isChillerLog() && FREEZER_SPEC_BY.map[String(row[FREEZER_SPEC_BY.field] || '')]) return true;
+      return ((config.repeatingRows && config.repeatingRows.rowFields) || []).some(f => f.specKeyBy && altSpecKeyOf(f, row));
+    }
+    const rowOos = (range, v) => {
+      if (!range || (range.min == null && range.max == null)) return false;
+      const n = parseFloat(v);
+      return !isNaN(n) && ((range.min != null && n < range.min) || (range.max != null && n > range.max));
+    };
+
     function checkField(field, value) {
 
       if (field.type === 'yesno' && field.flagsDeviation) {
@@ -1230,7 +1265,19 @@
     function rrNormalise(existing) {
       if (!rrCfg) return [];
       const v = (existing && existing.values) || {};
-      if (Array.isArray(v.readings)) return v.readings;
+      // A row field that used to be asked once per entry (the chiller log's Product covered, per area since
+      // Dec 2026): an entry saved before carries its entry-level answer into each row (shown, and kept if re-saved).
+      // Entry-level Yes / No becomes the row's Y / N.
+      if (Array.isArray(v.readings)) {
+        const lift = (rrCfg.rowFields || []).filter(f => v[f.key] != null && String(v[f.key]).trim() !== '');
+        if (!lift.length) return v.readings;
+        const yn = (f, x) => (f.type === 'yesno' ? ({ Yes: 'Y', No: 'N' }[x] || x) : x);
+        return v.readings.map(r => {
+          const out = Object.assign({}, r);
+          lift.forEach(f => { if (out[f.key] == null || String(out[f.key]).trim() === '') out[f.key] = yn(f, v[f.key]); });
+          return out;
+        });
+      }
       // backward compat: old flat-field entry — wrap into single-element readings array
       if (rrCfg.uniqueKey && v[rrCfg.uniqueKey] != null) {
         const row = {};
@@ -1390,15 +1437,19 @@
         const field = (rr.rowFields || []).find(f => f.key === key);
         if (!field) return;
         let specKey = field.specKey || key;
-        if (field.specKeyBy) {
+        let alt = null;
+        const by = rowSpecKeyBy(field);
+        if (by) {
           const card = inp.closest('[data-rr-row]');
           if (card) {
-            const sib = card.querySelector(`[data-rr-field="${field.specKeyBy.field}"]`);
+            const sib = card.querySelector(`[data-rr-field="${by.field}"]`);
             const sibVal = sib ? (sib.value || '') : '';
-            specKey = (field.specKeyBy.map && field.specKeyBy.map[sibVal]) || field.specKeyBy.default || key;
+            alt = (by.map && by.map[sibVal]) || null;
+            specKey = alt || by.default || specKey;
           }
         }
-        const spec = specFor(specKey);
+        // the Freezer row: its own spec (min/max only, red highlight); otherwise the live spec for the field
+        const spec = alt ? Object.assign({ highlightRed: true }, rangeByKey(alt) || {}) : specFor(specKey);
         const label = inp.closest('label');
         if (!label) return;
         if (!spec || (spec.min == null && spec.max == null)) { label.classList.remove('ml-rr-oos'); label.removeAttribute('data-oos-hint'); return; }
@@ -1419,13 +1470,13 @@
     function rrSheetHtml(entryRow) {
       if (!rrCfg) return '';
       const v = (entryRow && entryRow.values) || {};
-      const readings = Array.isArray(v.readings) ? v.readings : rrNormalise(entryRow);
+      const readings = rrNormalise(entryRow);
       if (!readings.length) return '';
       const printFields = rrCfg.rowFields || [];
       const rrT = config.ncThresholds || [];
       const isOosRow = (row) => {
-        if (rrT.some(t => { const n = parseFloat(row[t.field]); return !isNaN(n) && (n < (t.min ?? -Infinity) || n > (t.max ?? Infinity)); })) return true;
-        return printFields.some(f => { const range = rangeOf(f); if (!range || (range.min == null && range.max == null)) return false; const n = parseFloat(row[f.key]); return !isNaN(n) && ((range.min != null && n < range.min) || (range.max != null && n > range.max)); });
+        if (!rowHasOwnSpec(row) && rrT.some(t => { const n = parseFloat(row[t.field]); return !isNaN(n) && (n < (t.min ?? -Infinity) || n > (t.max ?? Infinity)); })) return true;
+        return printFields.some(f => rowOos(rowRangeOf(f, row), row[f.key]));
       };
       const thead = printFields.map(f => `<th>${esc(f.label)}${f.unit ? ` (${esc(f.unit)})` : ''}</th>`).join('');
       const colClass = (f) => {
@@ -1457,19 +1508,21 @@
         const rrFields = new Set((rrCfg.rowFields || []).map(f => f.key));
         liveThresholds().filter(t => rrFields.has(t.field)).forEach(t => {
           values.readings.forEach(row => {
+            if (rowHasOwnSpec(row)) return;
             const _v = parseFloat(row[t.field]);
             if (!isNaN(_v)) { anyChecked = true; if (_v < (t.min ?? -Infinity) || _v > (t.max ?? Infinity)) anyFail = true; }
           });
         });
         // Also check FieldSpec data (currentSpec overlay) for rowFields not already covered by ncThresholds
+        // (a row with its own spec, e.g. the Freezer, is checked here against that spec instead)
         const ncFields = new Set(liveThresholds().map(t => t.field));
         (rrCfg.rowFields || []).forEach(f => {
-          if (ncFields.has(f.key)) return;
-          const range = rangeOf(f);
-          if (!range || (range.min == null && range.max == null)) return;
           values.readings.forEach(row => {
+            if (ncFields.has(f.key) && !altSpecKeyOf(f, row)) return;
+            const range = rowRangeOf(f, row);
+            if (!range || (range.min == null && range.max == null)) return;
             const _v = parseFloat(row[f.key]);
-            if (!isNaN(_v)) { anyChecked = true; if ((range.min != null && _v < range.min) || (range.max != null && _v > range.max)) anyFail = true; }
+            if (!isNaN(_v)) { anyChecked = true; if (rowOos(range, _v)) anyFail = true; }
           });
         });
       }
@@ -1503,6 +1556,12 @@
         } catch (e) { raw = await storeGet(storageKey, true); }
       } else raw = await storeGet(storageKey, true);
       try { entries = raw ? JSON.parse(raw) : []; } catch (e) { entries = []; }
+      // Entries with a Freezer row saved before it had its own spec were marked a deviation against the chiller limits:
+      // judge them again here (shown only; the stored value is corrected the next time the entry is saved).
+      if (rrCfg) entries.forEach(e => {
+        const rs = e && e.values && Array.isArray(e.values.readings) ? e.values.readings : null;
+        if (rs && e.inSpec === false && rs.some(rowHasOwnSpec)) { try { e.inSpec = evaluateEntry(e.values); } catch (err) {} }
+      });
       markSynced();
     }
     async function persist() {
@@ -2694,6 +2753,17 @@
               if (_rf.required && !String(_row[_rf.key] || '').trim()) {
                 toast(`${_unit}: "${_rf.label}" is required.`); return;
               }
+              // requiredWhen { field, filled: true } or { field, equals }: required only while another field of the
+              // same row holds (the chiller log: Product covered must be answered once a product temp is entered)
+              const _w = _rf.requiredWhen;
+              if (_w && _w.field && !String(_row[_rf.key] || '').trim()) {
+                const _have = String(_row[_w.field] == null ? '' : _row[_w.field]).trim();
+                const _holds = _w.filled ? !!_have : (Array.isArray(_w.equals) ? _w.equals.indexOf(_have) !== -1 : _have === _w.equals);
+                if (_holds) {
+                  const _src = (rrCfg.rowFields || []).find(x => x.key === _w.field);
+                  toast(`${_unit}: ${_rf.requiredMessage || `"${_rf.label}" must be answered when ${(_src && _src.label) || _w.field} is filled in.`}`); return;
+                }
+              }
             }
           }
           if (rrCfg.uniqueKey) {
@@ -2804,6 +2874,7 @@
           if (_rrT.length) {
             values.readings.forEach((row, _rri) => {
               const _uLabel = rrCfg.uniqueKey ? (row[rrCfg.uniqueKey] || `Row ${_rri + 1}`) : `Row ${_rri + 1}`;
+              if (rowHasOwnSpec(row)) return;   // the Freezer row: the chiller limits do not apply
               _rrT.forEach(t => {
                 const _n = parseFloat(row[t.field]);
                 if (!isNaN(_n) && (_n < (t.min ?? -Infinity) || _n > (t.max ?? Infinity))) {
@@ -3084,54 +3155,48 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 0);
     }
 
-    function exportCsv() {
-      // hidden system stamps flagged exportCsv (entry date / time) go in the export only
-      const cols = listFields().concat(entryFields.filter(f => f.hidden && f.exportCsv));
-      // REC 7.4.6: one row per stage; stage_no / status / signoff_required after the usual columns, the Finance
-      // representative (name, date) as the last two
-      const stageHead = prog ? ['stage_no', 'completion_status', 'signoff_required'] : [];
-      const finHead = finOn ? ['Finance representative', 'Finance representative date'] : [];
-      // Logs without a date field of their own (e.g. the chiller log) lead with the submission date and time, so
-      // several entries on one day can be told apart. Imported entries' time is made up, so it is left blank.
-      const lead = cols.some(f => f.type === 'date') ? null : ['Date', 'Time'];
-      const leadOf = e => {
-        const ms = e.submittedAt || e.createdAt;
-        return [ms ? facilityDateOf(ms) : '', ms && !/import/.test(String(e.source || '')) ? facilityTimeOf(ms) : ''];
-      };
-      // Repeating rows (the chiller log's readings): one set of columns per unit, "Chiller 1 – Dial temp", so nothing
-      // is packed into one cell. Units in the form's own order, then any others found in the entries.
-      const rrCols = [];
-      if (rrCfg) {
-        const u = rrCfg.uniqueKey;
-        const uf = (rrCfg.rowFields || []).find(f => f.key === u);
-        const names = ((uf && uf.options) || []).slice();
-        filteredEntries().forEach(e => rrNormalise(e).forEach((r, i) => {
-          const n = u && r[u] ? String(r[u]) : `${rrCfg.rowLabel || 'Row'} ${i + 1}`;
-          if (!names.includes(n)) names.push(n);
-        }));
-        names.forEach(n => (rrCfg.rowFields || []).filter(f => f.key !== u).forEach(f => rrCols.push({ n, f })));
-      }
-      const rrValues = e => {
-        const byName = {};
-        rrNormalise(e).forEach((r, i) => { byName[rrCfg.uniqueKey && r[rrCfg.uniqueKey] ? String(r[rrCfg.uniqueKey]) : `${rrCfg.rowLabel || 'Row'} ${i + 1}`] = r; });
-        return rrCols.map(({ n, f }) => { const v = byName[n] && byName[n][f.key]; return v == null ? '' : String(v); });
-      };
-      const rows = [(lead || []).concat(cols.map(f => f.label), rrCols.map(({ n, f }) => n + ' – ' + f.label),
-        submitFlow ? ['Submission', 'Status'] : ['Status'], stageHead, finHead)];
-      filteredEntries().forEach(e => {
-        const tail = e.inSpec === null || e.inSpec === undefined ? '' : (e.inSpec ? 'OK' : 'DEVIATION');
-        const stageCols = !prog ? [] : (isSubmitted(e)
-          ? [stageNoOf(e), stageStatusOf(e), e.stage && typeof e.stage.signoffRequired === 'boolean' ? String(e.stage.signoffRequired) : '']
-          : ['', '', '']);
-        const finCols = !finOn ? [] : [(e.financeRep && e.financeRep.by) || '', (e.financeRep && e.financeRep.date) || ''];
-        rows.push((lead ? leadOf(e) : []).concat(
-          cols.map(f => { const val = valueFor(e, f); return val == null ? '' : Array.isArray(val) ? val.join('; ') : String(val); }),
-          rrCfg ? rrValues(e) : [],
-          submitFlow ? [isSubmitted(e) ? 'Submitted' : 'Draft', tail] : [tail], stageCols, finCols));
+    // Export CSV: the shared layout in csv-layout.js, the same one the archive CSVs use (one row per reading, one value
+    // per cell, the same leading columns in every record's file). Loaded on first use, beside this file.
+    function loadCsvLayout() {
+      if (window.CsvLayout) return Promise.resolve(window.CsvLayout);
+      const me = [...document.scripts].map(s => s.src).find(src => /\/monitoring-log\.js(\?|$)/.test(src));
+      const src = me ? me.replace(/monitoring-log\.js(\?v=\d+)?/, 'csv-layout.js?v=2') : '../lib/csv-layout.js?v=2';
+      return new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = src;
+        el.onload = () => (window.CsvLayout ? resolve(window.CsvLayout) : reject(new Error('csv-layout.js did not load')));
+        el.onerror = () => reject(new Error('Could not load ' + src));
+        document.head.appendChild(el);
       });
-      // UTF-8 BOM and CRLF, so Excel opens it with °C and the like intact.
-      const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
-      download(new Blob([csv], { type: 'text/csv' }), safeKey(title) + '.csv');
+    }
+
+    async function exportCsv() {
+      let CsvLayout;
+      try { CsvLayout = await loadCsvLayout(); }
+      catch (err) { alert('Export CSV could not start: ' + err.message); return; }
+      // Columns the app adds on top of the form's fields (In spec comes from csv-layout.js itself): REC 7.4.6's stage
+      // and Finance representative.
+      const extra = [];
+      if (prog) extra.push(
+        { key: 'stage_no', label: 'Stage no.', get: e => (isSubmitted(e) ? stageNoOf(e) : '') },
+        { key: 'completion_status', label: 'Completion status', get: e => (isSubmitted(e) ? stageStatusOf(e) : '') },
+        { key: 'signoff_required', label: 'Sign-off required', get: e => (isSubmitted(e) && e.stage && typeof e.stage.signoffRequired === 'boolean' ? (e.stage.signoffRequired ? 'Yes' : 'No') : '') });
+      if (finOn) extra.push(
+        { key: 'financeRep', label: 'Finance representative', get: e => (e.financeRep && e.financeRep.by) || '' },
+        { key: 'financeRepDate', label: 'Finance representative date', get: e => (e.financeRep && e.financeRep.date) || '' });
+      const stamp = e => e.submittedAt || e.createdAt;
+      const list = filteredEntries().slice().sort((a, b) => String(stamp(a) || '').localeCompare(String(stamp(b) || ''), undefined, { numeric: true }));
+      const { header, rows } = CsvLayout.build(config, list, {
+        record: config.docCode || config.recordKey || '',
+        dateOf: e => (stamp(e) ? facilityDateOf(stamp(e)) : ''),
+        timeOf: e => (stamp(e) && !/import/.test(String(e.source || '')) ? facilityTimeOf(stamp(e)) : ''),
+        jobNoOf: e => (e.values && e.values.jobNo) || '',
+        statusOf: e => (!isSubmitted(e) ? 'draft' : e.verification ? 'verified' : 'submitted'),
+        completedByOf: e => (e.completedBy && typeof e.completedBy === 'object' ? e.completedBy.by || '' : e.completedBy || ''),
+        verificationOf: e => e.verification || {},
+        extra,
+      });
+      download(new Blob([CsvLayout.toText(header, rows)], { type: 'text/csv' }), safeKey(title) + '.csv');
     }
 
 
@@ -3205,7 +3270,7 @@
         list.slice().sort((a, b) => logWhen(a) - logWhen(b)).forEach(entryRow => {
           const vf = entryRow.verification || null;
           const ev = entryRow.values || {};
-          const readings = Array.isArray(ev.readings) ? ev.readings : rrNormalise(entryRow);
+          const readings = rrNormalise(entryRow);
           const rowCount = Math.max(readings.length, 1);
           const failCls = entryRow.inSpec === false ? ' class="ml-fail"' : '';
           const verifiedCell = `<td rowspan="${rowCount}">${vf ? `✓ ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}` : 'Awaiting'}</td>`;
@@ -3222,11 +3287,12 @@
             }
             rrFields.forEach((f, i) => {
               const val = row[f.key] != null ? String(row[f.key]) : '';
-              const isOos = (config.ncThresholds || []).some(t => {
-                if (t.field !== f.key) return false;
-                const n = parseFloat(val);
-                return !isNaN(n) && (n < (t.min ?? -Infinity) || n > (t.max ?? Infinity));
-              });
+              const isOos = altSpecKeyOf(f, row) ? rowOos(rowRangeOf(f, row), val)
+                : (!rowHasOwnSpec(row) && (config.ncThresholds || []).some(t => {
+                  if (t.field !== f.key) return false;
+                  const n = parseFloat(val);
+                  return !isNaN(n) && (n < (t.min ?? -Infinity) || n > (t.max ?? Infinity));
+                }));
               const cls = f.type === 'number' ? ' class="ml-num"' : '';
               html += `<td${cls}>${isOos ? `<span class="ml-bad">${esc(val)} &#9888;</span>` : esc(val || '—')}</td>`;
               // Insert Deviation (rowspan, entry-level) after the last number field
@@ -3956,6 +4022,9 @@ function fallbackDl(canvas,filename){
       const fetched = await fetchRecordDef(config.recordKey);
       if (fetched) Object.assign(config, fetched);
     }
+    // a log whose questions are all per area (the chiller log since Product covered moved into the areas) has no
+    // entry-level fields: the export leaves entryFields out, which is not a failed load
+    if (!config.entryFields && !config.customBody && config.repeatingRows && Array.isArray(config.repeatingRows.rowFields)) config.entryFields = [];
     if (!config.entryFields && !config.customBody) {
       const m = typeof config.mount === 'string' ? document.querySelector(config.mount) : config.mount;
       if (m) m.innerHTML = '<p style="padding:20px;font:600 14px system-ui;color:#9c241d">'

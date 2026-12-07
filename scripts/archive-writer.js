@@ -438,7 +438,7 @@ function writeCsv(name, header, rows) {
   try {
     const dir = path.join(archiveRoot(), 'csv');
     const file = path.join(dir, safeSegment(name) + '.csv');
-    const text = '﻿' + [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    const text = String.fromCharCode(0xFEFF) + [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
     let old = null;
     try { old = fs.readFileSync(file, 'utf8'); } catch {}
     if (old === text) return 'unchanged';
