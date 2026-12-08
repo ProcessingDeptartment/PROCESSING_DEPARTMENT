@@ -60,14 +60,14 @@
   let authFailed = false;
   let bannerShown = false;
   // No / wrong access key: nothing on this device can be saved. A small red warning sits in the top-right corner instead of a
-  // full-width bar; it is a real link to the access-key page. (Record pages hide it and show the same warning in their top bar.)
+  // full-width bar; it is a real link to the device sign-in page (passkey; the key is never shown). (Record pages hide it and show the same warning in their top bar.)
   function showAuthBanner() {
     if (bannerShown || typeof document === 'undefined') return;
     bannerShown = true;
     const a = document.createElement('a');
     a.id = 'api-auth-warning';
-    a.href = '/pages/api-key.html';
-    a.title = 'This device is not authorised for the records database — nothing will save. Tap to enter the access key.';
+    a.href = '/pages/device-signin.html';
+    a.title = 'This device is not authorised for the records database — nothing will save. Tap to sign in this device with your passkey.';
     a.setAttribute('aria-label', a.title);
     a.textContent = '⚠';
     a.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:99999;width:40px;height:40px;border-radius:50%;'
