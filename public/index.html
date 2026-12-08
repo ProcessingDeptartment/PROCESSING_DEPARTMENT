@@ -273,7 +273,10 @@
         + '<li style="margin-bottom:10px;">Bookmark the page — press <strong>Ctrl+D</strong> (or tap the star in the address bar).</li>'
         + '<li>Keep this tab open during your shift.</li>'
         + '</ol>'
-        + '<button id="deviceSetupClose" type="button" style="width:100%;padding:11px;background:#1d4ed8;color:#fff;border:none;border-radius:6px;font-weight:600;font-size:14px;cursor:pointer;">Done</button>'
+        + '<p style="margin:0 0 16px;">Then sign in with your passkey so this device can save records.</p>'
+        // Continue goes to the device sign-in page: passkey -> POST /api/auth/device-enroll -> key stored, never shown.
+        + '<a id="deviceSetupContinue" href="pages/device-signin.html" style="display:block;box-sizing:border-box;width:100%;padding:11px;background:#1d4ed8;color:#fff;border:none;border-radius:6px;font-weight:600;font-size:14px;text-align:center;text-decoration:none;cursor:pointer;margin-bottom:8px;">Continue</a>'
+        + '<button id="deviceSetupClose" type="button" style="width:100%;padding:11px;background:#fff;color:#1b2330;border:1px solid #c9ced6;border-radius:6px;font-weight:600;font-size:14px;cursor:pointer;">Close</button>'
         + '</div></div>';
       document.body.appendChild(overlay);
       document.getElementById('deviceSetupClose').addEventListener('click', function () { overlay.style.display = 'none'; });
