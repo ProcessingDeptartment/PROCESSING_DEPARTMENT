@@ -3266,22 +3266,26 @@
           if (i === devAfter) headCells.push(`<th>${esc(specHead)}</th>`);
         });
         if (devAfter < 0) headCells.unshift(`<th>${esc(specHead)}</th>`);
-        let html = `<table class="ml-table"><thead>${o.topRows || ''}<tr>${o.showDate ? '<th>Date</th>' : ''}<th>Time</th>${headCells.join('')}<th>Completed by</th><th>Verified</th></tr></thead><tbody>`;
+        let html = `<table class="ml-table"><thead>${o.topRows || ''}<tr>${o.pick ? '<th></th>' : ''}${o.showDate ? '<th>Date</th>' : ''}<th>Time</th>${headCells.join('')}<th>Completed by</th><th>Verified</th></tr></thead><tbody>`;
         list.slice().sort((a, b) => logWhen(a) - logWhen(b)).forEach(entryRow => {
           const vf = entryRow.verification || null;
           const ev = entryRow.values || {};
           const readings = rrNormalise(entryRow);
           const rowCount = Math.max(readings.length, 1);
           const failCls = entryRow.inSpec === false ? ' class="ml-fail"' : '';
-          const verifiedCell = `<td rowspan="${rowCount}">${vf ? `✓ ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}` : 'Awaiting'}</td>`;
+          const ncLine = (entryRow.nc_refs && entryRow.nc_refs.length) ? `<br><span class="ml-muted" style="font-size:10px;">NC: ${esc(entryRow.nc_refs.join(', '))}</span>` : '';
+          const commentLine = (vf && vf.comment) ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.comment)}</span>` : '';
+          const verifiedCell = `<td rowspan="${rowCount}">${vf ? `✓ ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}${commentLine}` : 'Awaiting'}${ncLine}</td>`;
+          const pickCell = o.pick ? `<td rowspan="${rowCount}">${vf ? '' : `<input type="checkbox" class="ml-verify-pick" data-which="${esc(o.which || 'primary')}" value="${esc(entryRow.id)}" aria-label="Verify this entry">`}</td>` : '';
           if (!readings.length) {
             const emptyCells = rrFields.map((f, i) => `<td>—</td>${i === devAfter ? `<td>—</td>` : ''}`).join('') + (devAfter < 0 ? '<td>—</td>' : '');
-            html += `<tr${failCls}>${o.showDate ? `<td style="white-space:nowrap;">${esc(logDayOf(entryRow))}</td>` : ''}<td style="white-space:nowrap;">${esc(facilityTimeOf(logWhen(entryRow)))}</td>${emptyCells}<td>${esc(entryCompletedBy(entryRow) || '—')}</td>${verifiedCell}</tr>`;
+            html += `<tr${failCls}>${pickCell}${o.showDate ? `<td style="white-space:nowrap;">${esc(logDayOf(entryRow))}</td>` : ''}<td style="white-space:nowrap;">${esc(facilityTimeOf(logWhen(entryRow)))}</td>${emptyCells}<td>${esc(entryCompletedBy(entryRow) || '—')}</td>${verifiedCell}</tr>`;
             return;
           }
           readings.forEach((row, ri) => {
             html += `<tr${failCls}>`;
             if (ri === 0) {
+              if (o.pick) html += pickCell;
               if (o.showDate) html += `<td style="white-space:nowrap;" rowspan="${rowCount}">${esc(logDayOf(entryRow))}</td>`;
               html += `<td style="white-space:nowrap;" rowspan="${rowCount}">${esc(facilityTimeOf(logWhen(entryRow)))}</td>`;
             }
@@ -3327,7 +3331,9 @@
           html += `<td class="${cls}">${bad ? `<span class="ml-bad">${esc(v)} &#9888;</span>` : esc(v)}</td>`;
         });
         html += `<td>${statusBadge(entryRow.inSpec)}</td>`;
-        html += `<td>${vf ? `✓ ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}` : '<span class="ml-muted">Awaiting</span>'}</td>`;
+        const ncLine = (entryRow.nc_refs && entryRow.nc_refs.length) ? `<br><span class="ml-muted" style="font-size:10px;">NC: ${esc(entryRow.nc_refs.join(', '))}</span>` : '';
+        const commentLine = (vf && vf.comment) ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.comment)}</span>` : '';
+        html += `<td>${vf ? `✓ ${esc(vf.verifiedBy || '')}${vf.verifiedDate ? `<br><span class="ml-muted" style="font-size:10px;">${esc(vf.verifiedDate)}</span>` : ''}${commentLine}` : '<span class="ml-muted">Awaiting</span>'}${ncLine}</td>`;
         html += `</tr>`;
       });
       return html + `</tbody></table>`;
@@ -4218,7 +4224,7 @@ function fallbackDl(canvas,filename){
           ${submitFlow ? `
           <button type="button" class="ml-btn ml-btn-flat ml-btn-sm ml-reveal-btn no-print" data-reveal="ml_verifySelect" data-label="entries to verify">${isDailyLog(config) ? 'Hide' : 'View'} entries to verify</button>
           <div class="ml-history-list ml-collapsible${isDailyLog(config) ? ' ml-open ml-daylog-list' : ''}" id="ml_verifySelect" style="margin-bottom:10px;"></div>` : ''}
-          ${window.SignOffBlock.verifyFieldsHtml({ idPrefix: 'ml_verified', gridClass: 'ml-grid ml-grid-4', fieldClass: 'ml-field' })}
+          ${window.SignOffBlock.verifyFieldsHtml({ idPrefix: 'ml_verified', gridClass: 'ml-grid ml-grid-4', fieldClass: 'ml-field', showComment: !!config.verificationCommentOnNc })}
           <div class="ml-actions" style="justify-content:flex-start; margin-top:0;">
             <button class="ml-btn ml-btn-primary ml-btn-sm" id="ml_saveVerificationBtn">Log verification</button>
           </div>
@@ -4628,7 +4634,8 @@ function fallbackDl(canvas,filename){
             <input type="checkbox" class="ml-verify-pick" data-which="${p.which}" value="${esc(p.entry.id)}">
             ${esc(p.entry.values.date || '(no date)')}
             <span class="ml-muted">— ${esc(operatorField ? (p.entry.values[operatorField.key] || '—') : '')}</span></label>
-            ${p.entry.inSpec === false ? '<span class="ml-badge ml-badge-fail">Deviation</span>' : ''}</div>`).join('');
+            ${p.entry.inSpec === false ? '<span class="ml-badge ml-badge-fail">Deviation</span>' : ''}
+            ${(p.entry.nc_refs && p.entry.nc_refs.length) ? `<span class="ml-badge ml-badge-fail">NC: ${esc(p.entry.nc_refs.join(', '))}</span>` : ''}</div>`).join('');
         el('ml_verifyAll').addEventListener('change', ev => {
           target.querySelectorAll('.ml-verify-pick').forEach(cb => { cb.checked = ev.target.checked; });
         });
@@ -4644,14 +4651,46 @@ function fallbackDl(canvas,filename){
         target.innerHTML = hist.slice().reverse().map(v => `
           <div class="ml-history-item"><span>${window.SignOffBlock.historyLine(v)}</span></div>`).join('');
       }
+      function entryFor(which, id) {
+        const ctrl = which === 'secondary' ? secondary : primary;
+        return ctrl ? ctrl.submittedEntries().find(e => e.id === id) : null;
+      }
+      function pickedNcRefs(picked) {
+        const refs = [];
+        picked.forEach(p => {
+          const e = entryFor(p.which, p.id);
+          if (e && e.nc_refs && e.nc_refs.length) refs.push(...e.nc_refs);
+        });
+        return refs;
+      }
+      function updateCommentNotice(picked) {
+        if (!config.verificationCommentOnNc) return;
+        const notice = el('ml_verified_comment_notice');
+        if (!notice) return;
+        const refs = pickedNcRefs(picked);
+        if (refs.length) {
+          notice.style.display = '';
+          notice.textContent = `${refs.join(', ')} is linked to this entry, add a comment.`;
+        } else {
+          notice.style.display = 'none';
+          notice.textContent = '';
+        }
+      }
+      if (config.verificationCommentOnNc) {
+        document.addEventListener('change', (ev) => {
+          const cls = ev.target.classList;
+          if (!cls || !(cls.contains('ml-verify-pick') || cls.contains('ml-verify-day') || ev.target.id === 'ml_verifyAll')) return;
+          const picked = [...document.querySelectorAll('.ml-verify-pick:checked')]
+            .map(cb => ({ which: cb.dataset.which, id: cb.value }));
+          updateCommentNotice(picked);
+        });
+      }
       el('ml_saveVerificationBtn').addEventListener('click', async () => {
         verifyGate = await window.SignOffBlock.verifyGate(config.recordKey);
         applyVerifyGate();
         if (!verifyGate.allowed) { toast(window.SignOffBlock.gateMessage(verifyGate)); return; }
 
         const values = window.SignOffBlock.readVerifyInputs('ml_verified');
-        if (!window.SignOffBlock.validateVerifyInputs(values)) { toast('Verified by, title, date and signature are all required.'); return; }
-
 
         let picked = [];
         if (submitFlow) {
@@ -4660,6 +4699,14 @@ function fallbackDl(canvas,filename){
           if (pendingForVerification().length && !picked.length) {
             toast('Tick at least one entry to verify.'); return;
           }
+        }
+
+        const commentRequired = config.verificationCommentOnNc && pickedNcRefs(picked).length > 0;
+        if (!window.SignOffBlock.validateVerifyInputs(values, { commentRequired })) {
+          toast(commentRequired && !values.comment
+            ? 'A verification comment is required — a ticked entry has a linked NC.'
+            : 'Verified by, title, date and signature are all required.');
+          return;
         }
 
         const record = await window.SignOffBlock.logVerification({ recordKey: config.recordKey, values, picked: picked.map(p => p.id) });
@@ -4674,6 +4721,7 @@ function fallbackDl(canvas,filename){
         }
         toast(picked.length ? `Verification logged for ${picked.length} ${picked.length === 1 ? 'entry' : 'entries'}.` : 'Verification logged.');
         window.SignOffBlock.clearVerifyInputs('ml_verified');
+        updateCommentNotice([]);
         renderVerificationHistory();
       });
 

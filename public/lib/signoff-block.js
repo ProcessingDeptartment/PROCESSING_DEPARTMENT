@@ -41,10 +41,10 @@
 
 
   function verifyIds(idPrefix) {
-    return { by: idPrefix + '_by', title: idPrefix + '_title', date: idPrefix + '_date', signature: idPrefix + '_signature' };
+    return { by: idPrefix + '_by', title: idPrefix + '_title', date: idPrefix + '_date', signature: idPrefix + '_signature', comment: idPrefix + '_comment' };
   }
 
-  const VERIFY_FIELD_LABELS = { by: 'Verified by', title: 'Title', date: 'Date', signature: 'Signature' };
+  const VERIFY_FIELD_LABELS = { by: 'Verified by', title: 'Title', date: 'Date', signature: 'Signature', comment: 'Verification comment' };
 
 
   function verifyFieldsHtml(opts) {
@@ -52,41 +52,54 @@
     const gridClass = opts.gridClass || 'grid grid-4';
     const fieldClass = opts.fieldClass || 'field';
     const fields = opts.fields || ['by', 'title', 'date', 'signature'];
-    return `<div class="${gridClass}" style="margin-bottom:8px;">
+    const grid = `<div class="${gridClass}" style="margin-bottom:8px;">
       ${fields.map(f => {
         if (f === 'signature') return passkeyFieldHtml(fieldClass, VERIFY_FIELD_LABELS[f], ids[f]);
         return `<label class="${fieldClass}">${VERIFY_FIELD_LABELS[f]}<input id="${ids[f]}"${f === 'date' ? ' type="date"' : ''}></label>`;
       }).join('\n      ')}
     </div>`;
+    if (!opts.showComment) return grid;
+    return grid + `<div class="${fieldClass}" style="margin-bottom:8px;">
+      <label class="${fieldClass}">${VERIFY_FIELD_LABELS.comment}<textarea id="${ids.comment}" rows="2"></textarea></label>
+      <div class="muted" id="${ids.comment}_notice" style="display:none; font-size:11px; margin-top:2px;"></div>
+    </div>`;
   }
 
   function printOnlyVerifyFieldsHtml(opts) {
     const gridClass = (opts && opts.gridClass) || 'grid grid-4';
+    const comment = (opts && opts.showComment)
+      ? `<div class="field" style="margin-top:4px;">Verification comment<div class="sig-line"></div></div>` : '';
     return `<div class="${gridClass} print-only" style="margin-top:8px;">
       <div class="field">Verified by<div class="sig-line"></div></div>
       <div class="field">Title<div class="sig-line"></div></div>
       <div class="field">Date<div class="sig-line"></div></div>
       <div class="field">Signature<div class="sig-line"></div></div>
-    </div>`;
+    </div>${comment}`;
   }
 
   function readVerifyInputs(idPrefix) {
     const ids = verifyIds(idPrefix);
+    const commentEl = el(ids.comment);
     return {
       verifiedBy: (el(ids.by).value || '').trim(),
       verifiedSig: (el(ids.title).value || '').trim(),
       verifiedDate: el(ids.date).value,
       verifiedSignature: (el(ids.signature).value || '').trim(),
-      isPasskeyVerified: el(ids.signature).dataset.verified === 'true'
+      isPasskeyVerified: el(ids.signature).dataset.verified === 'true',
+      comment: commentEl ? (commentEl.value || '').trim() : ''
     };
   }
 
   function clearVerifyInputs(idPrefix) {
     const ids = verifyIds(idPrefix);
     el(ids.by).value = ''; el(ids.title).value = ''; el(ids.date).value = ''; el(ids.signature).value = '';
+    const commentEl = el(ids.comment);
+    if (commentEl) commentEl.value = '';
   }
 
-  function validateVerifyInputs(v) {
+  function validateVerifyInputs(v, opts) {
+    const commentRequired = !!(opts && opts.commentRequired);
+    if (commentRequired && !v.comment) return false;
     if (window.AUTH_GATES_ENABLED !== true) return true; // gates temporarily off (see login-ui.js)
     return !!(v.verifiedBy && v.verifiedSig && v.verifiedDate && v.verifiedSignature);
   }
@@ -94,8 +107,9 @@
 
   function historyLine(v) {
     const entryNote = v.entryIds && v.entryIds.length ? ` · ${v.entryIds.length} ${v.entryIds.length === 1 ? 'entry' : 'entries'}` : '';
+    const commentNote = v.comment ? ` · comment: ${esc(v.comment)}` : '';
     return `${esc(v.verifiedDate || '(no date)')} · ${esc(v.verifiedBy)} `
-      + `<span class="muted">(title: ${esc(v.verifiedSig)} · signature: ${esc(v.verifiedSignature || '')}${entryNote})</span>`;
+      + `<span class="muted">(title: ${esc(v.verifiedSig)} · signature: ${esc(v.verifiedSignature || '')}${entryNote}${commentNote})</span>`;
   }
 
   async function logVerification(opts) {
@@ -103,7 +117,7 @@
     const values = opts.values;
     const picked = opts.picked || [];
     const storageKey = 'verification_log:' + recordKey;
-    const record = { verifiedBy: values.verifiedBy, verifiedSig: values.verifiedSig, verifiedDate: values.verifiedDate, verifiedSignature: values.verifiedSignature, loggedAt: Date.now() };
+    const record = { verifiedBy: values.verifiedBy, verifiedSig: values.verifiedSig, verifiedDate: values.verifiedDate, verifiedSignature: values.verifiedSignature, comment: values.comment || '', loggedAt: Date.now() };
     const raw = await storeGet(storageKey, true);
     let hist = [];
     try { hist = raw ? JSON.parse(raw) : []; } catch (e) { hist = []; }
